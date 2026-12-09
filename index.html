@@ -129,18 +129,47 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .seg button{border:0;background:var(--card);color:var(--tx);padding:7px 12px;font:inherit;font-weight:600;cursor:pointer}
 .seg button.on{background:var(--dark);color:#fff}
 
-/* Handy */
-html.phone header.top{padding:8px 12px 6px;gap:10px;padding-top:max(8px,env(safe-area-inset-top))}
-html.phone header.top img.logo{width:40px;height:40px}
-html.phone .hinfo{margin-left:0;width:100%;gap:8px;font-size:12px}
-html.phone .hinfo>span:first-child{display:none}
-html.phone nav.tabs{padding:0 6px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
-html.phone nav.tabs button{font-size:15px;padding:10px 9px 8px}
-html.phone main{padding:12px 10px 60px;padding-bottom:max(60px,env(safe-area-inset-bottom))}
-html.phone .tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
-html.phone input,html.phone select,html.phone textarea{font-size:16px}
-html.phone dialog{max-width:calc(100vw - 16px);width:calc(100vw - 16px);box-sizing:border-box;margin:8px auto;max-height:calc(100vh - 16px)}
+/* ===== Handy ===== */
+html.phone body{-webkit-text-size-adjust:100%}
+html.phone header.top{padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));gap:10px;flex-wrap:nowrap;position:sticky;top:0;z-index:20}
+html.phone header.top img.logo{width:36px;height:36px}
+html.phone .brand .bn{font-size:17px;white-space:nowrap}
+html.phone .brand .app{font-size:11px}
+html.phone .hinfo{margin-left:auto;gap:6px;font-size:12px;flex-wrap:nowrap}
+html.phone .hinfo>span:not(.warn){display:none}
+html.phone .hinfo .btn{max-width:46vw;overflow:hidden;text-overflow:ellipsis}
+html.phone nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);gap:0;padding:0 0 env(safe-area-inset-bottom);border-top:1px solid #222;overflow:visible}
+html.phone nav.tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px 7px;border-bottom:0;border-top:3px solid transparent;font-family:inherit;font-size:11px;color:#9a9a9a}
+html.phone nav.tabs button.on{border-top-color:var(--ac);color:#fff}
+html.phone nav.tabs .ic{font-size:20px;line-height:1;position:relative}
+html.phone nav.tabs .ic .cnt{position:absolute;top:-6px;left:14px;margin:0;font-size:10px;padding:0 5px}
+html.phone nav.tabs .lb{font-weight:600}
+html.phone main{padding:12px 10px 0;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+html.phone #toast{bottom:calc(78px + env(safe-area-inset-bottom))}
+html.phone h2{font-size:22px}
+html.phone .btn{min-height:42px}
+html.phone .btn.sm{min-height:34px}
+html.phone input,html.phone select,html.phone textarea{font-size:16px;max-width:100%}
 html.phone .tiles{grid-template-columns:repeat(2,1fr)}
+/* Tabellen → Karten */
+html.phone .tw{overflow:visible;border:0;background:none;box-shadow:none;max-height:none!important;border-radius:0}
+html.phone table.t,html.phone table.t tbody,html.phone table.t tfoot,html.phone table.t tr,html.phone table.t td{display:block;width:auto}
+html.phone table.t thead{display:none}
+html.phone table.t tr{background:var(--card);border:1px solid var(--bd);border-radius:10px;margin:0 0 10px;padding:8px 12px;box-shadow:var(--sh)}
+html.phone table.t td{border:0;padding:3px 0;display:grid;grid-template-columns:92px 1fr;gap:10px;text-align:left!important;white-space:normal}
+html.phone table.t td::before{content:attr(data-l);color:var(--mu);font-size:12px;font-weight:600;padding-top:2px}
+html.phone table.t td[data-l=""]{grid-template-columns:1fr}
+html.phone table.t td[data-l=""]::before{display:none}
+html.phone table.t td.phempty{display:none}
+html.phone table.t td.phbtns .phv,html.phone table.t td.phbtns>div{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+html.phone table.t td{min-width:0}
+html.phone table.t tfoot tr{background:var(--th)}
+/* Dialoge von unten, volle Breite */
+html.phone dialog{max-width:100vw;width:100vw;margin:0;inset:auto 0 0 0;max-height:92dvh;border-radius:14px 14px 0 0;box-sizing:border-box}
+html.phone .dlg-b{max-height:calc(92dvh - 130px);overflow:auto}
+html.phone .dlg-f{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+html.phone .phmore{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+html.phone .phmore .btn{min-height:52px;white-space:normal}
 @media print{header.top,nav.tabs,.noprint{display:none!important}main{padding:0}}
 @media (prefers-color-scheme:dark){
 table.t tbody tr:nth-child(even) td{background:#20242a}
@@ -4070,7 +4099,7 @@ let VIEW='start';
 const TABS=[['start','Start'],['orders','Bestellungen'],['new','＋ Neue Bestellung'],['lager','Lagerbestellungen'],['art','Artikel'],['cust','Kunden'],['tasks','Aufgaben'],['infos','Infos für den Chef'],['ad','Außendienst'],['sb','Stickboxen'],['rk','Reklamationen'],['data',IS_PHONE?'📱 Handy':'Daten']];
 function renderChrome(){const tabs=document.getElementById('tabs');const k=kpi();const lk=lagerKpi();const ur=S.infos.filter(i=>!i.read).length;const to=S.tasks.filter(t=>!t.done&&t.due&&t.due<todayISO()).length;
  tabs.replaceChildren(...TABS.map(([v,n])=>h('button',{class:VIEW===v?'on':'',onclick:()=>{VIEW=v;editing=null;render();window.scrollTo(0,0)}},n,
-  v==='orders'&&k.an?h('span',{class:'cnt',title:'Kunden anrufen'},String(k.an)):null,v==='art'&&k.nn?h('span',{class:'cnt',title:'Nachbestellen'},String(k.nn)):null,v==='infos'&&ur?h('span',{class:'cnt'},String(ur)):null,v==='tasks'&&to?h('span',{class:'cnt'},String(to)):null,v==='new'&&DRAFT&&DRAFT.lines.length?h('span',{class:'cnt'},String(DRAFT.lines.length)):null,v==='rk'&&rkOpenN()?h('span',{class:'cnt',title:'Noch nicht eingeschickt'},String(rkOpenN())):null,v==='lager'&&lk.neu?h('span',{class:'cnt',title:'Neu eingetroffen'},String(lk.neu)):null)));
+  v==='orders'&&k.an?h('span',{class:'cnt',title:'Kunden anrufen'},String(k.an)):null,v==='art'&&k.nn?h('span',{class:'cnt',title:'Nachbestellen'},String(k.nn)):null,v==='infos'&&ur?h('span',{class:'cnt'},String(ur)):null,v==='tasks'&&to?h('span',{class:'cnt'},String(to)):null,v==='new'&&DRAFT&&DRAFT.lines.length?h('span',{class:'cnt'},String(DRAFT.lines.length)):null,v==='rk'&&rkOpenN()?h('span',{class:'cnt',title:'Noch nicht eingeschickt'},String(rkOpenN())):null,v==='lager'&&lk.neu?h('span',{class:'cnt',title:'Neu eingetroffen'},String(lk.neu)):null)));if(IS_PHONE)phTabs();
  const hi=document.getElementById('hinfo');
  hi.replaceChildren(...[h('span',{},new Date().toLocaleDateString('de-AT',{weekday:'long',day:'numeric',month:'long',year:'numeric'})),
   h('span',{class:ART.meta&&daysSince(ART.meta.importedAt)<7?'':'warn'},ART.meta?'Artikel: Stand '+fd(ART.meta.importedAt)+' '+new Date(ART.meta.importedAt).toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'}):'Artikel: noch nicht geladen'),
@@ -4239,13 +4268,34 @@ function phCard(){const card=(...k)=>h('div',{class:'card',style:'margin-bottom:
   h('div',{class:'row',style:'margin-top:14px'},h('button',{class:'btn sm',onclick:()=>{if(!confirm('Neuen Code erzeugen? Alle Handys müssen danach neu gekoppelt werden.'))return;S.settings.phoneCode=phNewCode();PHB={};if(IDB)idbSet('phoneBases',PHB).catch(()=>{});save();phHostStart();render()}},'Neuen Code erzeugen (alle Handys trennen)')),
   h('div',{class:'sm mu',style:'margin-top:10px'},'Der Code gilt für beide PCs gemeinsam. Wer den Code kennt, kann abgleichen – also nicht weitergeben.'))}
 
+/* ================= Handy-Layout: Tabellen als Karten, Leiste unten ================= */
+const PH_MAIN=[['start','🏠','Start'],['orders','📋','Bestellungen'],['new','＋','Neu'],['rk','🛠','Reklam.']];
+function phTabs(){if(!IS_PHONE)return;const nav=document.getElementById('tabs');if(!nav)return;
+ const by={};[...nav.children].forEach((b,i)=>{const v=TABS[i]&&TABS[i][0];if(v)by[v]=b});
+ const cnt=v=>{const c=by[v]&&by[v].querySelector('.cnt');return c?h('span',{class:'cnt'},c.textContent):null};
+ const more=TABS.filter(([v])=>!PH_MAIN.some(m=>m[0]===v));const moreOn=more.some(([v])=>v===VIEW);
+ const moreCnt=more.reduce((n,[v])=>{const c=by[v]&&by[v].querySelector('.cnt');return n+(c?Number(c.textContent)||0:0)},0);
+ const go=v=>{VIEW=v;editing=null;render();window.scrollTo(0,0)};
+ nav.replaceChildren(...PH_MAIN.map(([v,ic,n])=>h('button',{class:VIEW===v?'on':'',onclick:()=>go(v)},h('span',{class:'ic'},ic,cnt(v)),h('span',{class:'lb'},n))),
+  h('button',{class:moreOn?'on':'',onclick:()=>{const L=h('div',{class:'phmore'},...more.map(([v,n])=>{const c=cnt(v);return h('button',{class:'btn'+(VIEW===v?' pri':''),onclick:()=>{document.getElementById('dlg').close();go(v)}},n,c)}));
+   openDlg('Bereiche',L,[])}},h('span',{class:'ic'},'☰',moreCnt?h('span',{class:'cnt'},String(moreCnt)):null),h('span',{class:'lb'},'Mehr')))}
+/* Tabellen: jede Zelle bekommt die Spaltenüberschrift als Beschriftung → am Handy als Karte darstellbar */
+function phCardify(root){(root||document).querySelectorAll('table.t').forEach(t=>{if(t.dataset.ph==='1'&&!t.querySelector('td:not([data-l])'))return;t.dataset.ph='1';
+ const hr=t.tHead&&t.tHead.rows[t.tHead.rows.length-1];const labels=[];if(hr){let i=0;[...hr.cells].forEach(c=>{const n=c.colSpan||1;const txt=c.textContent.replace(/[↕▲▼⇅]/g,'').trim();for(let k=0;k<n;k++)labels[i++]=txt})}
+ [...t.querySelectorAll('tbody tr, tfoot tr')].forEach(tr=>{let i=0;[...tr.cells].forEach(c=>{const n=c.colSpan||1;if(c.hasAttribute('data-l')){i+=n;return}c.setAttribute('data-l',n>1?'':(labels[i]||''));
+  if(c.childNodes.length>1||(c.childNodes.length===1&&c.firstChild.nodeType===3)){if(!(c.childNodes.length===1&&c.firstChild.classList&&c.firstChild.classList.contains('phv'))){const w=document.createElement('div');w.className='phv';while(c.firstChild)w.append(c.firstChild);c.append(w)}}
+  if(c.querySelectorAll('button').length>=2)c.classList.add('phbtns');
+  if(!c.textContent.trim()&&!c.querySelector('input,select,button,img,svg,canvas'))c.classList.add('phempty');i+=n})})})}
+let phCardT=null;
+function phLayoutInit(){if(!IS_PHONE)return;new MutationObserver(()=>{if(phCardT)return;phCardT=requestAnimationFrame(()=>{phCardT=null;phCardify()})}).observe(document.body,{childList:true,subtree:true});phCardify()}
+
 (async()=>{
  try{IDB=await idbOpen();const st=await idbGet('state');
   if(st){S=Object.assign(DEF(),st);S.settings=Object.assign(DEF().settings,st.settings||{});if(!S.discounts||!S.discounts.table)S.discounts=DEFAULT_DISC()}
   const a=await idbGet('articles');if(a&&Array.isArray(a.rows))ART=a;buildSearch()}
  catch(e){IDB=null;toast('Achtung: Der lokale Speicher ist nicht verfügbar – Eingaben werden nicht gespeichert! ('+(e&&e.message)+')',12000)}
  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
- if(IS_PHONE){document.documentElement.classList.add('phone');await phClientInit();if(!PH_CODE)VIEW='data';render();return}
+ if(IS_PHONE){document.documentElement.classList.add('phone');phLayoutInit();await phClientInit();if(!PH_CODE)VIEW='data';render();return}
  render();await autoBackupInit();await sageInit();render();await shInit();render();await phHostInit();render()})();
 if((location.protocol==='https:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname))&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 /* Reklamations-Vorlagen (CCM Claim Form, Warrior Reklamation) – Originaldateien, Beispielzeilen geleert */
