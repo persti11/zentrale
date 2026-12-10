@@ -4774,7 +4774,7 @@ let PHH={peer:null,slot:0,state:'',err:'',conns:new Set(),retry:null,last:null,l
 async function phHostInit(){if(IS_PHONE)return;try{PHB=(IDB&&await idbGet('phoneBases'))||{};PH_HOSTID=(IDB&&await idbGet('hostId'))||''}catch(e){PHB={}}if(!PH_HOSTID){PH_HOSTID='pc'+shTok();if(IDB)try{await idbSet('hostId',PH_HOSTID)}catch(e){}}phHostStart()}
 function phHostStop(){clearTimeout(PHH.retry);PHH.conns.forEach(c=>{try{c.close()}catch(e){}});PHH.conns.clear();if(PHH.peer)try{PHH.peer.destroy()}catch(e){}PHH.peer=null;PHH.state=''}
 function phHostStart(slot){phHostStop();const code=S.settings.phoneCode;if(!code||IS_PHONE)return;if(typeof Peer!=='function'){PHH.state='error';PHH.err='Verbindungsbaustein fehlt';return}
- slot=slot||1;PHH.slot=slot;PHH.state='connecting';let p;try{p=new Peer(phPid(code,slot),phOpts())}catch(e){PHH.state='error';PHH.err=String(e&&e.message||e);return}PHH.peer=p;
+ slot=slot||1;PHH.slot=slot;PHH.code=code;PHH.state='connecting';let p;try{p=new Peer(phPid(code,slot),phOpts())}catch(e){PHH.state='error';PHH.err=String(e&&e.message||e);return}PHH.peer=p;
  p.on('open',()=>{if(PHH.peer!==p)return;PHH.state='ok';PHH.err='';renderChrome()});
  p.on('connection',c=>phServe(c));
  p.on('disconnected',()=>{if(PHH.peer!==p)return;PHH.state='connecting';clearTimeout(PHH.retry);PHH.retry=setTimeout(()=>{try{if(PHH.peer===p&&!p.destroyed)p.reconnect()}catch(e){}},8000)});
@@ -4878,6 +4878,8 @@ function phChip(){if(IS_PHONE){if(!PH_CODE)return h('button',{class:'btn sm pri'
    (wait||(PHC.lastOk?'Stand '+phTime(PHC.lastOk)+(new Date().toDateString()!==PHC.lastOk.toDateString()?' ('+fd(PHC.lastOk.toISOString().slice(0,10))+')':''):'noch nie abgeglichen'))+(PHC.state==='offline'?' · offline':PHC.state==='nopc'?' · PC nicht erreichbar':PHC.state==='error'?' · Fehler':'');
   return h('button',{class:'btn sm'+(p?' pri':''),title:PHC.err||'Jetzt mit der Zentrale am PC abgleichen',onclick:()=>phConnect(true)},'📱 '+txt)}
  if(!S.settings.phoneCode)return null;
+ /* Code wurde geändert (z. B. vom anderen PC über den gemeinsamen Ordner) → mit neuem Code neu starten */
+ if(PHH.code&&PHH.code!==S.settings.phoneCode&&PHH.peer)setTimeout(()=>{if(PHH.code!==S.settings.phoneCode)phHostStart()},0);
  return h('span',{title:PHH.err||(PHH.last?'Letzter Handy-Abgleich: '+PHH.lastName+' '+phTime(PHH.last):'Handys können sich verbinden')},PHH.state==='ok'?'Handy ✓'+(PHH.last?' · '+phTime(PHH.last):''):PHH.state==='error'?h('span',{class:'warn'},'Handy: '+PHH.err):'Handy …')}
 function phQR(text,px){if(typeof qrcode!=='function')return h('div',{},text);const q=qrcode(0,'M');q.addData(text);q.make();const n=q.getModuleCount(),m=4,sc=Math.max(2,Math.floor((px||220)/(n+2*m)));
  const cv=h('canvas',{width:(n+2*m)*sc,height:(n+2*m)*sc,style:'image-rendering:pixelated;border-radius:6px'});const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.fillStyle='#000';
