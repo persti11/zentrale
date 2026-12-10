@@ -4593,10 +4593,15 @@ const phPid=(code,slot)=>'bhz-'+phNorm(code).toLowerCase()+'-'+slot;
 function phOpts(){return Object.assign({debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]}},window.PH_PEER||{})}
 const phTime=d=>d?new Date(d).toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'}):'';
 /* Nachrichten in Stücken schicken (Handy-Browser vertragen keine riesigen Einzelnachrichten) */
-function phSend(c,obj){const s=JSON.stringify(obj);const id=Math.random().toString(36).slice(2,9);const n=Math.max(1,Math.ceil(s.length/PH_CHUNK));
- for(let i=0;i<n;i++)c.send({m:id,i,n,d:s.slice(i*PH_CHUNK,(i+1)*PH_CHUNK)})}
-function phRecv(c,cb){const buf=new Map();c.on('data',x=>{if(!x||typeof x!=='object'||!x.m)return;let b=buf.get(x.m);if(!b){b={n:x.n,got:0,p:new Array(x.n)};buf.set(x.m,b)}
- if(b.p[x.i]===undefined){b.p[x.i]=x.d;b.got++}if(b.got===b.n){buf.delete(x.m);let o;try{o=JSON.parse(b.p.join(''))}catch(e){return}cb(o)}})}
+function phSend(c,obj,size){size=size||PH_CHUNK;const s=JSON.stringify(obj);const id=Math.random().toString(36).slice(2,9);const n=Math.max(1,Math.ceil(s.length/size));
+ for(let i=0;i<n;i++)c.send({m:id,i,n,d:s.slice(i*size,(i+1)*size)})}
+/* Artikelliste gepackt übertragen (sonst viele MB) */
+const b64e=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
+const b64d=s=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
+async function phZip(str){if(typeof CompressionStream!=='function')return{raw:str};const ab=await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();return{gz:b64e(new Uint8Array(ab))}}
+async function phUnzip(o){if(o.raw!==undefined)return o.raw;return await new Response(new Blob([b64d(o.gz)]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}
+function phRecv(c,cb,prog){const buf=new Map();c.on('data',x=>{if(!x||typeof x!=='object'||!x.m)return;let b=buf.get(x.m);if(!b){b={n:x.n,got:0,p:new Array(x.n)};buf.set(x.m,b)}
+ if(b.p[x.i]===undefined){b.p[x.i]=x.d;b.got++;if(prog&&b.n>50&&b.got%25===0)prog(b.got,b.n)}if(b.got===b.n){buf.delete(x.m);let o;try{o=JSON.parse(b.p.join(''))}catch(e){return}cb(o)}})}
 function phDiffCount(base,cur){if(!base)return null;let n=0;const keys=new Set([...Object.keys(base),...Object.keys(cur)]);
  for(const k of keys){if(SH_LOCAL.includes(k))continue;
   if(SH_ARR.includes(k)){const B=new Map((base[k]||[]).map(r=>[shKey(r),shJ(r)])),C=new Map((cur[k]||[]).map(r=>[shKey(r),shJ(r)]));
@@ -4632,7 +4637,9 @@ function phServe(c){c.on('open',()=>PHH.conns.add(c));c.on('close',()=>PHH.conns
    const tok=shTok();PHB[o.dev]=[{tok,state:shPart(m.state),name:o.name||'Handy',at:new Date().toISOString()},...(b?[b]:[]).map(x=>({tok:x.tok,state:x.state,name:x.name,at:x.at}))];
    if(IDB)try{await idbSet('phoneBases',PHB)}catch(e){}
    const myAt=ART.meta&&ART.meta.importedAt||'';
-   phSend(c,{t:'state',tok,host:PH_HOSTID,state:shPart(m.state),conf:m.conf||0,by:PCNAME||'PC',art:myAt&&myAt>(o.artAt||'')?ART:null});
+   const needArt=!!(myAt&&myAt>(o.artAt||'')&&ART.rows&&ART.rows.length);
+   phSend(c,{t:'state',tok,host:PH_HOSTID,state:shPart(m.state),conf:m.conf||0,by:PCNAME||'PC',artComing:needArt});
+   if(needArt&&c._artSent!==myAt){c._artSent=myAt;phZip(JSON.stringify(ART)).then(z=>{try{phSend(c,Object.assign({t:'art',at:myAt},z),12000)}catch(e){}})}
    PHH.last=new Date();PHH.lastName=o.name||'Handy';
    if(changed)toast('Änderungen vom '+(o.name||'Handy')+' übernommen',3500);if(m.conf)toast('Achtung: '+m.conf+' Eintrag'+(m.conf>1?'e wurden':' wurde')+' am Handy und am PC gleichzeitig geändert – es gilt die Fassung vom PC.',9000);
    renderChrome()}
@@ -4644,6 +4651,7 @@ function phPoke(){if(IS_PHONE||!PHH.conns.size)return;clearTimeout(phPokeT);phPo
    Das Handy gleicht nacheinander mit JEDER erreichbaren Zentrale ab (Büro- und Kassa-PC),
    je PC mit eigenem gemeinsamen Stand (Basis). */
 let PHC={peer:null,conns:{},state:'',err:'',busy:false,lastOk:null,by:'',pending:null,timer:null,again:false,nPc:0};let PBM={},PH_CODE='',PH_DEV='',PH_NAME='Handy';
+function phLog(t){const d=new Date();PHC.log=(PHC.log||[]).concat(d.toLocaleTimeString('de-AT')+'  '+t).slice(-12)}
 const phLatest=()=>Object.values(PBM).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')))[0]||null;
 async function phClientInit(){if(!IS_PHONE)return;
  try{PH_CODE=(IDB&&await idbGet('phCode'))||'';PBM=(IDB&&await idbGet('phoneBases2'))||{};
@@ -4670,26 +4678,27 @@ async function phConnect(manual){if(!IS_PHONE||!PH_CODE)return;if(PHC.busy){PHC.
  if(typeof Peer!=='function'){PHC.state='error';PHC.err='Verbindungsbaustein fehlt';renderChrome();return}
  if(shBusyUI()&&!manual){clearTimeout(PHC.timer);PHC.timer=setTimeout(()=>phConnect(),4000);return}
  PHC.busy=true;PHC.state='syncing';renderChrome();let ok=0,names=[],errMsg='',conf=0;
- try{const peer=await phPeerReady();
+ try{phLog('Verbinde mit Vermittlung …');const peer=await phPeerReady();phLog('Vermittlung ok – suche Zentralen');
   for(let s=1;s<=PH_SLOTS;s++){const id=phPid(PH_CODE,s);let c=PHC.conns[id];
-   if(!c||!c.open){c=await phTry(peer,id);if(!c){delete PHC.conns[id];continue}PHC.conns[id]=c;phWire(c,id)}
-   try{const r=await phSyncOne(c);if(r){ok++;names.push(r.by);conf+=r.conf||0}}catch(e){errMsg=(e&&e.message)||String(e);try{c.close()}catch(x){}delete PHC.conns[id]}}
+   if(!c||!c.open){c=await phTry(peer,id);if(!c){delete PHC.conns[id];phLog('Platz '+s+': keine Zentrale');continue}PHC.conns[id]=c;phWire(c,id);phLog('Platz '+s+': Zentrale gefunden')}
+   try{const t0=Date.now();const r=await phSyncOne(c);if(r){ok++;names.push(r.by);conf+=r.conf||0;phLog('Platz '+s+': abgeglichen mit '+r.by+' ('+((Date.now()-t0)/1000).toFixed(1)+' s)'+(r.artComing?' – Artikel kommen …':''))}else phLog('Platz '+s+': kein Abgleich')}catch(e){errMsg=(e&&e.message)||String(e);phLog('Platz '+s+': Fehler – '+errMsg);try{c.close()}catch(x){}delete PHC.conns[id]}}
   PHC.nPc=ok;
   if(ok){PHC.lastOk=new Date();PHC.by=names.join(' + ');PHC.state='ok';PHC.err='';if(IDB)try{await idbSet('phLastOk',PHC.lastOk.toISOString())}catch(e){}
    if(manual)toast('Abgeglichen mit '+PHC.by);if(conf)toast('Achtung: '+conf+' Eintrag'+(conf>1?'e wurden':' wurde')+' am Handy und am PC gleichzeitig geändert – es gilt die Fassung vom PC.',9000)}
   else{PHC.state=errMsg?'error':'nopc';PHC.err=errMsg;if(manual)toast(errMsg?'Abgleich ging nicht: '+errMsg:'Keine Zentrale am PC erreichbar (nicht offen oder ohne Internet). Deine Änderungen bleiben am Handy gespeichert.',7000)}}
- catch(e){PHC.state='error';PHC.err=(e&&(e.type==='network'||e.type==='server-error'))?'keine Verbindung zur Vermittlung':(e&&e.message)||String(e&&e.type||e);phDrop();if(manual)toast('Abgleich ging nicht: '+PHC.err,6000)}
+ catch(e){phLog('Fehler: '+((e&&(e.type||e.message))||e));PHC.state='error';PHC.err=(e&&(e.type==='network'||e.type==='server-error'))?'keine Verbindung zur Vermittlung':(e&&e.message)||String(e&&e.type||e);phDrop();if(manual)toast('Abgleich ging nicht: '+PHC.err,6000)}
  finally{PHC.busy=false;phCount();softRender();renderChrome();if(PHC.again){PHC.again=false;setTimeout(()=>phConnect(),1200)}}}
 function phTry(peer,id){return new Promise(res=>{let done=false;const c=peer.connect(id,{reliable:true,serialization:'json'});
  const fin=v=>{if(done)return;done=true;peer.off('error',onErr);clearTimeout(t);if(!v)try{c.close()}catch(e){}res(v)};
  const onErr=e=>{if(e&&e.type==='peer-unavailable'&&String(e.message||'').includes(id))fin(null)};peer.on('error',onErr);
  c.on('open',()=>fin(c));c.on('error',()=>fin(null));const t=setTimeout(()=>fin(null),8000)})}
-function phWire(c,id){c._wait=null;phRecv(c,o=>{if(!o)return;if(o.t==='poke'){phSoon();return}if(c._wait){const r=c._wait;c._wait=null;r(o)}});
+function phWire(c,id){c._wait=null;phRecv(c,o=>{if(!o)return;if(o.t==='poke'){phSoon();return}if(o.t==='art'){phGotArt(o);return}if(c._wait){const r=c._wait;c._wait=null;r(o)}},(g,n)=>{if(n>200){PHC.artPct=Math.round(g/n*100);renderChrome()}});
  const gone=()=>{if(PHC.conns[id]===c)delete PHC.conns[id];if(c._wait){const r=c._wait;c._wait=null;r({t:'closed'})}};c.on('close',gone);c.on('error',gone)}
+async function phGotArt(o){try{const a=JSON.parse(await phUnzip(o));if(a&&Array.isArray(a.rows)&&(!ART.meta||!ART.meta.importedAt||String(a.meta&&a.meta.importedAt)>=String(ART.meta.importedAt))){ART=a;if(IDB)try{await idbSet('articles',ART)}catch(e){}buildSearch();softRender();toast('Artikelliste aktualisiert ('+a.rows.length+' Artikel)')}}catch(e){toast('Artikelliste konnte nicht übernommen werden: '+(e.message||e),6000)}PHC.artPct=null;renderChrome()}
 async function phSyncOne(c){
  for(let round=0;round<3;round++){
   const sent=shPart(S);const toks=Object.values(PBM).map(b=>b.tok).filter(Boolean);
-  const reply=await new Promise((res,rej)=>{c._wait=res;setTimeout(()=>{if(c._wait===res){c._wait=null;rej(new Error('PC antwortet nicht'))}},toks.length?25000:90000);
+  const reply=await new Promise((res,rej)=>{c._wait=res;setTimeout(()=>{if(c._wait===res){c._wait=null;rej(new Error('PC antwortet nicht'))}},60000);
    phSend(c,{t:'hello',v:PH_VER,code:PH_CODE,dev:PH_DEV,name:PH_NAME,baseToks:toks,baseTok:toks[0]||'',state:sent,artAt:ART.meta&&ART.meta.importedAt||''})});
   if(reply.t==='closed')return null;
   if(reply.t==='wait'){await new Promise(r=>setTimeout(r,4000));continue}
@@ -4700,14 +4709,13 @@ async function phSyncOne(c){
   if(!during)shApply(reply.state);else{const m=shMerge(sent,shPart(S),reply.state);shApply(m.state)}
   await saveNowLocal();
   PBM[key]={tok:reply.tok,state:reply.state,at:new Date().toISOString(),by:reply.by||'PC'};delete PBM.alt;await phSaveBases();
-  if(reply.art&&Array.isArray(reply.art.rows)){ART=reply.art;if(IDB)try{await idbSet('articles',ART)}catch(e){}buildSearch()}
   if(during){PHC.again=true}
   return reply}
  return null}
 /* ---------- Anzeige ---------- */
 function phChip(){if(IS_PHONE){if(!PH_CODE)return h('button',{class:'btn sm pri',onclick:()=>{VIEW='data';render()}},'📱 Mit PC koppeln');
   const p=PHC.pending;const wait=p?p+' Änderung'+(p>1?'en':'')+' warten':'';
-  const txt=PHC.state==='syncing'||PHC.state==='connecting'?'⏳ gleicht ab …':PHC.state==='ok'&&!p?'✓ abgeglichen'+(PHC.lastOk?' '+phTime(PHC.lastOk):'')+(PHC.nPc>1?' ('+PHC.nPc+' PCs)':''):
+  const txt=PHC.artPct!=null?'⏳ Artikel '+PHC.artPct+' %':PHC.state==='syncing'||PHC.state==='connecting'?'⏳ gleicht ab …':PHC.state==='ok'&&!p?'✓ abgeglichen'+(PHC.lastOk?' '+phTime(PHC.lastOk):'')+(PHC.nPc>1?' ('+PHC.nPc+' PCs)':''):
    (wait||(PHC.lastOk?'Stand '+phTime(PHC.lastOk)+(new Date().toDateString()!==PHC.lastOk.toDateString()?' ('+fd(PHC.lastOk.toISOString().slice(0,10))+')':''):'noch nie abgeglichen'))+(PHC.state==='offline'?' · offline':PHC.state==='nopc'?' · PC nicht erreichbar':PHC.state==='error'?' · Fehler':'');
   return h('button',{class:'btn sm'+(p?' pri':''),title:PHC.err||'Jetzt mit der Zentrale am PC abgleichen',onclick:()=>phConnect(true)},'📱 '+txt)}
  if(!S.settings.phoneCode)return null;
@@ -4724,6 +4732,7 @@ function phCard(){const card=(...k)=>h('div',{class:'card',style:'margin-bottom:
    h('label',{class:'sm'},'Kopplungscode (steht am PC unter Daten → Handy-App)'),inp,h('div',{class:'row',style:'margin:8px 0 14px'},h('button',{class:'btn pri',onclick:()=>phSetCode(inp.value).then(()=>render())},PH_CODE?'Code ändern':'Koppeln')),
    h('label',{class:'sm'},'Name dieses Handys (wird am PC angezeigt)'),nm,
    standalone?null:h('div',{class:'warn sm',style:'margin-top:14px'},'Tipp: In Safari unten auf „Teilen“ → „Zum Home-Bildschirm“ tippen. Dann startet die Zentrale wie eine App und funktioniert auch offline.'),
+   PHC.log&&PHC.log.length?h('details',{style:'margin-top:14px'},h('summary',{class:'sm'},'Verbindungsprotokoll'),h('pre',{class:'sm',style:'white-space:pre-wrap;margin:6px 0 0;font-size:11px'},PHC.log.join('\n'))):null,
    h('div',{class:'sm mu',style:'margin-top:14px'},'Nicht am Handy möglich: Sage-Import, gemeinsamer Ordner, automatische Sicherung – das machen die PCs.'))}
  const code=S.settings.phoneCode;
  if(!code)return card(h('p',{class:'sm'},'Damit kannst du die Zentrale am Handy verwenden – auch offline. Das Handy gleicht automatisch mit dieser Zentrale ab, sobald es Internet hat und die Zentrale hier offen ist. Die Daten gehen direkt und verschlüsselt vom Handy zum PC und werden nirgends online gespeichert.'),
