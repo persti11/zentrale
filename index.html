@@ -4840,7 +4840,7 @@ async function phConnect(manual){if(!IS_PHONE||!PH_CODE)return;if(PHC.busy){PHC.
  if(!navigator.onLine){PHC.state='offline';renderChrome();if(manual)toast('Kein Internet – die Änderungen bleiben am Handy und werden später abgeglichen.',5000);return}
  if(typeof Peer!=='function'){PHC.state='error';PHC.err='Verbindungsbaustein fehlt';renderChrome();return}
  if(shBusyUI()&&!manual){clearTimeout(PHC.timer);PHC.timer=setTimeout(()=>phConnect(),4000);return}
- PHC.busy=true;PHC.state='syncing';renderChrome();let ok=0,names=[],errMsg='',conf=0;
+ PHC.busy=true;PHC.state='syncing';PHC.denied=0;renderChrome();let ok=0,names=[],errMsg='',conf=0;
  try{phLog('Verbinde mit Vermittlung …');const peer=await phPeerReady();phLog('Vermittlung ok – suche Zentralen');
   for(let s=1;s<=PH_SLOTS;s++){const id=phPid(PH_CODE,s);let c=PHC.conns[id];
    if(!c||!c.open){c=await phTry(peer,id);if(!c){delete PHC.conns[id];phLog('Platz '+s+': keine Zentrale');continue}PHC.conns[id]=c;phWire(c,id);phLog('Platz '+s+': Zentrale gefunden')}
@@ -4848,6 +4848,7 @@ async function phConnect(manual){if(!IS_PHONE||!PH_CODE)return;if(PHC.busy){PHC.
   PHC.nPc=ok;
   if(ok){PHC.lastOk=new Date();PHC.by=names.join(' + ');PHC.state='ok';PHC.err='';if(IDB)try{await idbSet('phLastOk',PHC.lastOk.toISOString())}catch(e){}
    if(manual)toast('Abgeglichen mit '+PHC.by);if(conf)toast('Achtung: '+conf+' Eintrag'+(conf>1?'e wurden':' wurde')+' am Handy und am PC gleichzeitig geändert – es gilt die Fassung vom PC.',9000)}
+  else if(PHC.denied){PHC.state='error';PHC.err='Code passt nicht';toast('Der PC hat einen anderen Kopplungscode. Am PC unter Daten → 📱 Handy-App den Code ablesen und hier unter „Handy“ eintragen.',10000)}
   else{PHC.state=errMsg?'error':'nopc';PHC.err=errMsg;if(manual)toast(errMsg?'Abgleich ging nicht: '+errMsg:'Keine Zentrale am PC erreichbar (nicht offen oder ohne Internet). Deine Änderungen bleiben am Handy gespeichert.',7000)}}
  catch(e){phLog('Fehler: '+((e&&(e.type||e.message))||e));PHC.state='error';PHC.err=(e&&(e.type==='network'||e.type==='server-error'))?'keine Verbindung zur Vermittlung':(e&&e.message)||String(e&&e.type||e);phDrop();if(manual)toast('Abgleich ging nicht: '+PHC.err,6000)}
  finally{PHC.busy=false;phCount();softRender();renderChrome();if(PHC.again){PHC.again=false;setTimeout(()=>phConnect(),1200)}}}
@@ -4865,7 +4866,7 @@ async function phSyncOne(c){
    phSend(c,{t:'hello',v:PH_VER,code:PH_CODE,dev:PH_DEV,name:PH_NAME,baseToks:toks,baseTok:toks[0]||'',state:sent,artAt:ART.meta&&ART.meta.importedAt||''})});
   if(reply.t==='closed')return null;
   if(reply.t==='wait'){await new Promise(r=>setTimeout(r,4000));continue}
-  if(reply.t==='deny'){PHC.err='Code passt nicht mehr – bitte neu koppeln';toast('Eine Zentrale am PC hat einen neuen Code. Bitte am Handy unter „Handy“ neu koppeln.',9000);return null}
+  if(reply.t==='deny'){PHC.denied++;phLog('→ PC lehnt ab: Kopplungscode stimmt nicht');return null}
   if(reply.t!=='state')throw new Error(reply.msg||'unerwartete Antwort');
   const key=reply.host||reply.by||'pc';
   const during=shJ(shPart(S))!==shJ(sent);
@@ -4879,7 +4880,7 @@ async function phSyncOne(c){
 function phChip(){if(IS_PHONE){if(!PH_CODE)return h('button',{class:'btn sm pri',onclick:()=>{VIEW='data';render()}},'📱 Mit PC koppeln');
   const p=PHC.pending;const wait=p?p+' Änderung'+(p>1?'en':'')+' warten':'';
   const txt=PHC.artPct!=null?'⏳ Artikel '+PHC.artPct+' %':PHC.state==='syncing'||PHC.state==='connecting'?'⏳ gleicht ab …':PHC.state==='ok'&&!p?'✓ abgeglichen'+(PHC.lastOk?' '+phTime(PHC.lastOk):'')+(PHC.nPc>1?' ('+PHC.nPc+' PCs)':''):
-   (wait||(PHC.lastOk?'Stand '+phTime(PHC.lastOk)+(new Date().toDateString()!==PHC.lastOk.toDateString()?' ('+fd(PHC.lastOk.toISOString().slice(0,10))+')':''):'noch nie abgeglichen'))+(PHC.state==='offline'?' · offline':PHC.state==='nopc'?' · PC nicht erreichbar':PHC.state==='error'?' · Fehler':'');
+   (wait||(PHC.lastOk?'Stand '+phTime(PHC.lastOk)+(new Date().toDateString()!==PHC.lastOk.toDateString()?' ('+fd(PHC.lastOk.toISOString().slice(0,10))+')':''):'noch nie abgeglichen'))+(PHC.state==='offline'?' · offline':PHC.state==='nopc'?' · PC nicht erreichbar':PHC.state==='error'?' · '+(PHC.err==='Code passt nicht'?'Code passt nicht':'Fehler'):'');
   return h('button',{class:'btn sm'+(p?' pri':''),title:PHC.err||'Jetzt mit der Zentrale am PC abgleichen',onclick:()=>phConnect(true)},'📱 '+txt)}
  if(!S.settings.phoneCode)return null;
  /* Code wurde geändert (z. B. vom anderen PC über den gemeinsamen Ordner) → mit neuem Code neu starten */
