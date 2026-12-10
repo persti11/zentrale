@@ -129,6 +129,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .seg button{border:0;background:var(--card);color:var(--tx);padding:7px 12px;font:inherit;font-weight:600;cursor:pointer}
 .seg button.on{background:var(--dark);color:#fff}
 
+/* PC: alle Reiter sichtbar (bei schmalem Bildschirm zweite Zeile) */
+html:not(.phone) nav.tabs{flex-wrap:wrap;overflow:visible;gap:0 2px}
+@media (max-width:1700px){html:not(.phone) nav.tabs button{padding:10px 9px 8px;font-size:15px}}
 /* ===== Handy ===== */
 html.phone body{-webkit-text-size-adjust:100%}
 html.phone header.top{padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));gap:10px;flex-wrap:nowrap;position:sticky;top:0;z-index:20}
@@ -2585,7 +2588,7 @@ const DEFAULT_DISC=()=>({groups:['NHA/KAC','HCF','Stammkunde','Mitarbeiter'],
   'HCF':{'Schutz':[30,30],'Schläger':[35,35],'Skates':[0,0]},
   'Stammkunde':{'Schutz':[0,0],'Schläger':[0,30],'Skates':[0,30]},
   'Mitarbeiter':{'Schutz':[40,40],'Schläger':[40,40],'Skates':[40,40]}}});
-const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],
+const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],
  staff:[{k:'m1',n:'Mitarbeiter 1'},{k:'m2',n:'Mitarbeiter 2'}],discounts:DEFAULT_DISC(),
  settings:{remindDays:7,maxRabatt:40,
   msgDa:'Hallo {vorname},\ndeine Bestellung ist bei uns eingetroffen: {artikel}.\n{betrag}\nDu kannst sie zu unseren Öffnungszeiten im Shop abholen.\n\nLiebe Grüße\nBuddy\'s Hockey',
@@ -3279,7 +3282,7 @@ function softRender(){const d=document.getElementById('dlg');const a=document.ac
    Änderungen werden pro Eintrag (Bestellung, Kunde, Aufgabe …) zusammengeführt – nichts wird stillschweigend überschrieben. */
 const SH_FILE='zentrale-daten.json',SH_ART='zentrale-artikel.json',SH_ARTI='zentrale-artikel-info.json';
 const SH_LOCAL=['lastBackup','lastAutoBackup','lastAutoFile','sageAuto'];   // je PC eigen
-const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk'];                   // pro Eintrag zusammenführen
+const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf'];                   // pro Eintrag zusammenführen
 let SHDIR=null,shState='',shErr='',shBase=null,shBusy=false,shAgain=false,shT=null,shLastOk=null,shLastBy='',shLastAt='',shFileMod=0,shArtSeen='',shConfLast=0;
 let PCNAME='';let SHW=[];let LITE=false;let shArtLast=0;let shPollLast=0;
 const liteHidden=()=>LITE&&document.visibilityState!=='visible';
@@ -3709,6 +3712,65 @@ function rkMatch(r,q){const toks=N(q).split(/\s+/).filter(Boolean);if(!toks.leng
 function rkPrint(L){const esc=t=>String(t??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);const w=window.open('','_blank');if(!w){toast('Popup blockiert – bitte erlauben.');return}
  w.document.write('<!doctype html><meta charset="utf-8"><title>Reklamationen</title><style>body{font:12px Arial,sans-serif;margin:22px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:4px 6px;text-align:left;vertical-align:top}</style><h1>Reklamationen – Stand '+fd(todayISO())+'</h1><table><tr><th>Datum</th><th>Lieferant</th><th>Kunde</th><th>Artikel</th><th>Fehler</th><th>Claim-Nr.</th><th>Status</th><th>Lösung</th></tr>'+
   L.map(r=>'<tr><td>'+fd(r.datum)+'</td><td>'+esc(r.lieferant)+'</td><td>'+esc(r.kunde||'Lager')+'</td><td>'+esc(r.artikel)+(r.groesse?' – '+esc(r.groesse):'')+(r.artnr?'<br><small>Nr. '+esc(r.artnr)+'</small>':'')+'</td><td>'+esc(r.fehler)+'</td><td>'+esc(r.claim)+'</td><td>'+esc(r.status)+'</td><td>'+esc(r.loesung)+(r.betrag?' '+fe(r.betrag):'')+'</td></tr>').join('')+'</table><script>print()<\/script>');w.document.close()}
+/* ================= Lager Grafenstein → Hauptlager (Mitnehmliste) ================= */
+let GFF={st:'open',q:''};
+const gfOpen=()=>(S.gf||[]).filter(x=>x.status!=='mitgenommen');
+const gfOpenN=()=>gfOpen().length;
+function gfAdd(a,menge){S.gf=S.gf||[];const v=a?(a[2]==='Grundartikel'?'':a[2]):'';
+ const ex=a&&S.gf.find(x=>x.status!=='mitgenommen'&&x.artnr===a[0]&&(x.var||'')===v);
+ if(ex){ex.menge=(Number(ex.menge)||0)+(menge||1);save();render();toast(ex.artikel+': jetzt '+ex.menge+' Stk.');return ex}
+ const x={id:uid('gf'),datum:todayISO(),created:Date.now(),status:'offen',menge:menge||1,artnr:a?a[0]:'',var:v,artikel:a?a[1]:'',groesse:v,notiz:'',by:(typeof PCNAME!=='undefined'&&PCNAME)||''};
+ S.gf.push(x);save();render();toast('Auf die Liste: '+(x.artikel||'Artikel'));return x}
+function gfDialog(x){const isNew=!x;x=x?Object.assign({},x):{id:uid('gf'),datum:todayISO(),created:Date.now(),status:'offen',menge:1,artnr:'',var:'',artikel:'',groesse:'',notiz:''};
+ const f={};const inp=(k,ph,t)=>{const i=h('input',{type:t||'text',value:x[k]??'',placeholder:ph||'',style:'width:100%'});f[k]=i;return i};
+ const fld=(l,el)=>h('label',{class:'fld'},h('span',{class:'sm mu'},l),el);
+ openDlg(isNew?'Artikel für Grafenstein-Liste':'Eintrag bearbeiten',h('div',{class:'grid2',style:'display:grid;grid-template-columns:1fr 1fr;gap:10px'},
+   h('div',{style:'grid-column:1/-1'},fld('Artikel',inp('artikel','z. B. Tacks AS-V Pro Helm'))),fld('Größe / Variante',inp('groesse','z. B. SR M, 85 P28 L')),fld('Menge',inp('menge','1','number')),
+   h('div',{style:'grid-column:1/-1'},fld('Notiz',inp('notiz','z. B. für Kunde Huber, Regal 3 …')))),
+  [isNew?null:h('button',{class:'btn',onclick:()=>{if(!confirm('Eintrag löschen?'))return;S.gf=(S.gf||[]).filter(y=>y.id!==x.id);save();document.getElementById('dlg').close();render()}},'Löschen'),h('span',{class:'grow'}),
+   h('button',{class:'btn',onclick:()=>document.getElementById('dlg').close()},'Abbrechen'),
+   h('button',{class:'btn pri',onclick:()=>{const art=f.artikel.value.trim();if(!art){toast('Bitte einen Artikel eintragen.');return}
+    x.artikel=art;x.groesse=f.groesse.value.trim();x.var=x.artnr?x.var:x.groesse;x.menge=Math.max(1,Number(f.menge.value)||1);x.notiz=f.notiz.value.trim();
+    S.gf=S.gf||[];const i=S.gf.findIndex(y=>y.id===x.id);if(i>=0)S.gf[i]=x;else S.gf.push(x);save();document.getElementById('dlg').close();render();toast(isNew?'Auf die Liste gesetzt':'Gespeichert')}},'Speichern')].filter(Boolean));
+ setTimeout(()=>f.artikel.focus(),50)}
+function gfSet(x,st){x.status=st;x.am=st==='mitgenommen'?todayISO():'';save();render()}
+function gfPrint(L){const esc=t=>String(t??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);const w=window.open('','_blank');if(!w){toast('Popup blockiert – bitte erlauben.');return}
+ const n=L.reduce((s,x)=>s+(Number(x.menge)||0),0);
+ w.document.write('<!doctype html><meta charset="utf-8"><title>Grafenstein → Hauptlager</title><style>body{font:13px Arial,sans-serif;margin:22px}h1{font-size:20px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:12px}td,th{border-bottom:1px solid #bbb;padding:7px 6px;text-align:left;vertical-align:top}th{font-size:11px;color:#555}.b{width:18px;height:18px;border:2px solid #000;display:inline-block}</style>'+
+  '<h1>Mitnehmen: Lager Grafenstein → Hauptlager</h1><div>Stand '+fd(todayISO())+' · '+L.length+' Positionen · '+n+' Stück</div><table><tr><th></th><th>Menge</th><th>Artikel</th><th>Größe / Variante</th><th>Art.-Nr.</th><th>Notiz</th></tr>'+
+  L.map(x=>'<tr><td><span class="b"></span></td><td><b>'+esc(x.menge)+'</b></td><td>'+esc(x.artikel)+'</td><td>'+esc(x.groesse)+'</td><td>'+esc(x.artnr)+'</td><td>'+esc(x.notiz)+'</td></tr>').join('')+'</table><script>print()<\/script>');w.document.close()}
+function viewGF(){const all=S.gf||[];
+ const q=h('input',{type:'search',placeholder:'In der Liste suchen …',value:GFF.q,style:'width:100%'});
+ const box=h('div',{});let cur=[];
+ const run=()=>{const t=GFF.q.toLowerCase().trim();
+  cur=all.filter(x=>(GFF.st==='all'||(GFF.st==='open'?x.status!=='mitgenommen':x.status==='mitgenommen'))&&(!t||[x.artikel,x.groesse,x.artnr,x.notiz].join(' ').toLowerCase().includes(t)))
+   .sort((a,b)=>(a.status==='mitgenommen')-(b.status==='mitgenommen')||(GFF.st==='done'?String(b.am).localeCompare(String(a.am)):(a.created||0)-(b.created||0)));
+  const stk=cur.reduce((s,x)=>s+(Number(x.menge)||0),0);
+  box.replaceChildren(h('div',{class:'mu',style:'margin-bottom:8px'},cur.length+' Positionen · '+stk+' Stück'),
+   cur.length?h('div',{class:'tw'},h('table',{class:'t'},h('thead',{},h('tr',{},h('th',{},'Mitgenommen'),h('th',{},'Menge'),h('th',{},'Artikel'),h('th',{},'Notiz'),h('th',{},'Hinzugefügt'),h('th',{},''))),
+    h('tbody',{},cur.map(x=>{const done=x.status==='mitgenommen';const r=x.artnr?artRow(x):null;
+     const minus=h('button',{class:'btn sm',title:'Weniger',onclick:()=>{if((Number(x.menge)||1)<=1){if(confirm('Von der Liste nehmen?')){S.gf=S.gf.filter(y=>y.id!==x.id);save();render()}return}x.menge=(Number(x.menge)||1)-1;save();render()}},'−');
+     const plus=h('button',{class:'btn sm',title:'Mehr',onclick:()=>{x.menge=(Number(x.menge)||0)+1;save();render()}},'＋');
+     return h('tr',{class:done?'closed':''},
+      h('td',{},h('label',{class:'row',style:'gap:6px;cursor:pointer'},h('input',{type:'checkbox',checked:done,style:'width:22px;height:22px',onchange:e=>gfSet(x,e.target.checked?'mitgenommen':'offen')}),done?h('span',{class:'sm pos'},'✓ '+fd(x.am)):h('span',{class:'sm mu'},'offen'))),
+      h('td',{},done?h('b',{},String(x.menge)):h('div',{class:'row',style:'gap:6px;flex-wrap:nowrap'},minus,h('b',{style:'min-width:22px;text-align:center'},String(x.menge)),plus)),
+      h('td',{},h('b',{},x.artikel),h('div',{class:'sm mu'},[x.groesse,x.artnr?'Nr. '+x.artnr:'',r?'Sage-Lager: '+r[4]:''].filter(Boolean).join(' · '))),
+      h('td',{class:'sm'},x.notiz||''),h('td',{class:'sm mu'},fd(x.datum)+(x.by?' · '+x.by:'')),
+      h('td',{},h('button',{class:'icon',title:'Bearbeiten',onclick:()=>gfDialog(x)},'✎'),h('button',{class:'icon',title:'Löschen',onclick:()=>{if(!confirm('„'+x.artikel+'“ von der Liste löschen?'))return;S.gf=S.gf.filter(y=>y.id!==x.id);save();render()}},'×')))})))):
+   h('div',{class:'card empty'},all.length?(GFF.st==='open'?'Alles mitgenommen 👍':'Nichts gefunden.'):'Noch nichts auf der Liste. Oben einen Artikel suchen oder „＋ Freier Artikel“.'))};
+ q.addEventListener('input',debounce(()=>{GFF.q=q.value;run()},150));run();
+ const open=gfOpen();const openStk=open.reduce((s,x)=>s+(Number(x.menge)||0),0);
+ const seg=(v,t)=>h('button',{class:GFF.st===v?'on':'',onclick:()=>{GFF.st=v;render()}},t);
+ return h('div',{},
+  h('div',{class:'row',style:'margin-bottom:12px'},h('h2',{style:'margin:0'},'Grafenstein → Hauptlager'),h('span',{class:'pill red'},open.length+' offen · '+openStk+' Stk.'),h('span',{class:'grow'}),
+   h('button',{class:'btn',onclick:()=>gfPrint(open)},'Liste drucken'),
+   open.length?h('button',{class:'btn',onclick:()=>{if(!confirm('Alle '+open.length+' offenen Positionen als mitgenommen abhaken?'))return;open.forEach(x=>{x.status='mitgenommen';x.am=todayISO()});save();render();toast('Alles abgehakt')}},'✓ Alle mitgenommen'):null,
+   h('button',{class:'btn pri',onclick:()=>gfDialog(null)},'＋ Freier Artikel')),
+  h('div',{class:'card',style:'margin-bottom:12px'},h('div',{class:'sm mu',style:'margin-bottom:6px'},'Artikel hinzufügen – anklicken setzt ihn mit 1 Stk. auf die Liste (nochmal = +1):'),artPicker(a=>gfAdd(a,1))),
+  h('div',{class:'row',style:'margin-bottom:12px'},h('div',{class:'seg'},seg('open','Offen ('+open.length+')'),seg('done','Mitgenommen'),seg('all','Alle')),h('div',{style:'flex:1;min-width:200px'},q)),
+  box,
+  h('div',{class:'sm mu',style:'margin-top:8px'},'Liste für die nächste Fahrt nach Grafenstein: Was im Hauptlager gebraucht wird, hier eintragen. Beim Einpacken abhaken – abgehakte Positionen bleiben unter „Mitgenommen“ sichtbar.'))}
+
 function viewRK(){const all=S.rk||[];
  const q=h('input',{type:'search',placeholder:'Suchen: Kunde, Telefon, Artikel, Fehler, Claim-Nr. …',value:RKF.q,style:'width:100%'});q.id='rkq';
  const supSel=h('select',{onchange:e=>{RKF.sup=e.target.value;run()}},h('option',{value:''},'Alle Lieferanten'),SUPPLIERS.map(s=>h('option',{value:s,selected:RKF.sup===s},s+' ('+all.filter(r=>r.lieferant===s&&RK_OPEN.includes(r.status)).length+' offen)')));
@@ -4096,10 +4158,10 @@ function viewData(){
 
 /* ================= Navigation & Start ================= */
 let VIEW='start';
-const TABS=[['start','Start'],['orders','Bestellungen'],['new','＋ Neue Bestellung'],['lager','Lagerbestellungen'],['art','Artikel'],['cust','Kunden'],['tasks','Aufgaben'],['infos','Infos für den Chef'],['ad','Außendienst'],['sb','Stickboxen'],['rk','Reklamationen'],['data',IS_PHONE?'📱 Handy':'Daten']];
+const TABS=[['start','Start'],['orders','Bestellungen'],['new','＋ Neue Bestellung'],['lager','Lagerbestellungen'],['art','Artikel'],['cust','Kunden'],['tasks','Aufgaben'],['infos','Infos für den Chef'],['ad','Außendienst'],['sb','Stickboxen'],['rk','Reklamationen'],['gf','Grafenstein'],['data',IS_PHONE?'📱 Handy':'Daten']];
 function renderChrome(){const tabs=document.getElementById('tabs');const k=kpi();const lk=lagerKpi();const ur=S.infos.filter(i=>!i.read).length;const to=S.tasks.filter(t=>!t.done&&t.due&&t.due<todayISO()).length;
  tabs.replaceChildren(...TABS.map(([v,n])=>h('button',{class:VIEW===v?'on':'',onclick:()=>{VIEW=v;editing=null;render();window.scrollTo(0,0)}},n,
-  v==='orders'&&k.an?h('span',{class:'cnt',title:'Kunden anrufen'},String(k.an)):null,v==='art'&&k.nn?h('span',{class:'cnt',title:'Nachbestellen'},String(k.nn)):null,v==='infos'&&ur?h('span',{class:'cnt'},String(ur)):null,v==='tasks'&&to?h('span',{class:'cnt'},String(to)):null,v==='new'&&DRAFT&&DRAFT.lines.length?h('span',{class:'cnt'},String(DRAFT.lines.length)):null,v==='rk'&&rkOpenN()?h('span',{class:'cnt',title:'Noch nicht eingeschickt'},String(rkOpenN())):null,v==='lager'&&lk.neu?h('span',{class:'cnt',title:'Neu eingetroffen'},String(lk.neu)):null)));if(IS_PHONE)phTabs();
+  v==='orders'&&k.an?h('span',{class:'cnt',title:'Kunden anrufen'},String(k.an)):null,v==='art'&&k.nn?h('span',{class:'cnt',title:'Nachbestellen'},String(k.nn)):null,v==='infos'&&ur?h('span',{class:'cnt'},String(ur)):null,v==='tasks'&&to?h('span',{class:'cnt'},String(to)):null,v==='new'&&DRAFT&&DRAFT.lines.length?h('span',{class:'cnt'},String(DRAFT.lines.length)):null,v==='rk'&&rkOpenN()?h('span',{class:'cnt',title:'Noch nicht eingeschickt'},String(rkOpenN())):null,v==='lager'&&lk.neu?h('span',{class:'cnt',title:'Neu eingetroffen'},String(lk.neu)):null,v==='gf'&&gfOpenN()?h('span',{class:'cnt',title:'Aus Grafenstein mitnehmen'},String(gfOpenN())):null)));if(IS_PHONE)phTabs();
  const hi=document.getElementById('hinfo');
  hi.replaceChildren(...[h('span',{},new Date().toLocaleDateString('de-AT',{weekday:'long',day:'numeric',month:'long',year:'numeric'})),
   h('span',{class:ART.meta&&daysSince(ART.meta.importedAt)<7?'':'warn'},ART.meta?'Artikel: Stand '+fd(ART.meta.importedAt)+' '+new Date(ART.meta.importedAt).toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'}):'Artikel: noch nicht geladen'),
@@ -4109,7 +4171,7 @@ function renderChrome(){const tabs=document.getElementById('tabs');const k=kpi()
   IDB?'':h('span',{class:'warn'},'⚠ Speicher nicht verfügbar')].filter(Boolean))}
 function render(){renderChrome();
  const app=document.getElementById('app');const y=window.scrollY;
- const fn={start:viewStart,orders:viewOrders,new:viewNew,lager:viewLager,art:viewArt,cust:viewCust,tasks:viewTasks,infos:viewInfos,ad:viewAD,sb:viewSB,rk:viewRK,data:viewData}[VIEW]||viewStart;
+ const fn={start:viewStart,orders:viewOrders,new:viewNew,lager:viewLager,art:viewArt,cust:viewCust,tasks:viewTasks,infos:viewInfos,ad:viewAD,sb:viewSB,rk:viewRK,gf:viewGF,data:viewData}[VIEW]||viewStart;
  app.replaceChildren(fn());window.scrollTo(0,y)}
 /* ================= Handy-App: Abgleich Handy ↔ PC (direkt, verschlüsselt, ohne Online-Speicher) =================
    PC  = „Gastgeber“: wartet unter einer geheimen Kennung (aus dem Kopplungscode) auf Handys.
