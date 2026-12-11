@@ -3022,7 +3022,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261211115743';
+const APP_VER='20261211120916';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -4221,7 +4221,8 @@ function gfSageList(L){const rows=L.map(x=>[x.artnr||'?',x.var||x.groesse||'',St
    Liest vom Etikett: Art.-Nr., Bezeichnung, Variantenzeile (z. B. „75  P29+“) und den Barcode.
    Zuordnung: Art.-Nr. + Variante (sicherster Weg, weil EANs in Sage oft falsch sind) → sonst Barcode → sonst Textsuche.
    Unsicher? → Eintrag wird mit ⚠ „nachkontrollieren“ markiert. Korrekturen merkt sich die Zentrale (Barcode → Variante). */
-const OCR_BASE='ocr/';let OCRW=null,OCRL=null;
+const OCR_BASE='ocr/';
+const scVarShort=v=>String(v||'').replace(/[A-Za-zÄÖÜäöüß]+:\s*/g,'').replace(/;\s*/g,' · ').trim();let OCRW=null,OCRL=null;
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('Konnte '+src+' nicht laden'));document.head.append(s)})}
 async function ocrWorker(){if(OCRW)return OCRW;if(!OCRL)OCRL=(async()=>{if(typeof Tesseract==='undefined')await loadScript(OCR_BASE+'tesseract.min.js');
   OCRW=await Tesseract.createWorker('eng',1,{workerPath:new URL(OCR_BASE+'worker.min.js',location.href).href,corePath:new URL(OCR_BASE,location.href).href,langPath:new URL(OCR_BASE,location.href).href,gzip:true,cacheMethod:'none'});
@@ -4251,7 +4252,10 @@ const scNameTok=s=>scTok(s).filter(t=>t.length>=2&&!/^(ccm|bauer|warrior|true|op
 function scMatch(p){const rows=ART.rows||[];const out={row:null,base:null,sure:false,cands:[],why:''};
  let vt=[...new Set(scTok(p.variant).filter(t=>(t.length<=8||/\d/.test(t))&&/[a-z0-9]/.test(t)&&(t.length>1||/^[sml]$/.test(t))))];const nt=new Set(scNameTok(p.name));
  const byEan=p.barcode?scEanIndex().get(eanKey(p.barcode)):null;
- const vScore=r=>{const rt=new Set(scTok(r[2]));let s=0,all=vt.length>0;for(const t of vt){if(rt.has(t))s+=2;else{all=false;if([...rt].some(x=>x.length>2&&(x.startsWith(t)||t.startsWith(x))))s+=.5}}return{s,all}};
+ const near1=(a,b)=>a.length===b.length&&a.length>=2&&[...a].filter((c,i)=>c!==b[i]).length===1;
+ /* Zahlen/Größen mit einem falsch gelesenen Zeichen (z. B. „1m“ statt „11“) zählen halb */
+ const vScore=r=>{const rt=new Set(scTok(r[2]));let s=0,all=vt.length>0;for(const t of vt){if(rt.has(t))s+=2;else if(/\d/.test(t)&&[...rt].some(x=>/\d/.test(x)&&near1(t,x))){s+=1;all=false}else{all=false;if([...rt].some(x=>x.length>2&&(x.startsWith(t)||t.startsWith(x))))s+=.5}}const GEN=new Set(['farbe','grösse','grosse','groesse','flex','biegung','size','seite','länge','laenge','weite','fit','modell','grundartikel']);const lab=new Set(vt),labA=vt.some(t=>/[a-zäöü]/.test(t)&&!/\d/.test(t));
+  for(const x of rt)if(!GEN.has(x)&&!/\d/.test(x)&&x.length>2&&!lab.has(x)&&labA)s-=1.6;return{s,all}};
  const nScore=r=>{const rt=scNameTok(r[1]);let s=0;for(const t of rt)if(nt.has(t))s+=1;else if(t.length>=4&&[...nt].some(x=>x.length>=4&&(x.includes(t)||t.includes(x))))s+=.5;
    /* Größenkennung SR/JR/INT/YTH im Namen muss passen, wenn sie am Etikett gelesen wurde */
    for(const k of ['sr','jr','int','yth','snr','jnr'])if(nt.has(k)&&rt.length&&!rt.includes(k)&&rt.some(x=>['sr','jr','int','yth','snr','jnr'].includes(x)))s-=3;return s};
@@ -4264,7 +4268,7 @@ function scMatch(p){const rows=ART.rows||[];const out={row:null,base:null,sure:f
  {const U=new Set(pool.flatMap(r=>scTok(r[2])));vt=vt.filter(t=>t.length>2||U.has(t))}
  const sc=pool.map(r=>{const v=vScore(r),n=nScore(r);let t=v.s+(v.all?2:0)+n+(r[0]===p.artnr?1.5:0)+(r===byEan?2:0);return{r,t,all:v.all,v:v.s}}).sort((a,b)=>b.t-a.t);
  const best=sc[0],second=sc.find(x=>x.r!==best.r);const margin=second?best.t-second.t:99;
- out.cands=pool.filter(r=>r[0]===best.r[0]);if(out.cands.length<2)out.cands=sc.slice(0,8).map(x=>x.r);
+ out.cands=sc.filter(x=>x.r[0]===best.r[0]&&x.r[2]!=='Grundartikel').map(x=>x.r);if(out.cands.length<2)out.cands=sc.slice(0,8).map(x=>x.r);
  const onlyOne=pool.filter(r=>r[0]===best.r[0]).length===1;
  if(margin<1&&!onlyOne){out.base=best.r;out.why='Variante nicht eindeutig – bitte auswählen';return out}
  out.row=best.r;
@@ -4335,7 +4339,7 @@ function scanLive(onScan,title){if(typeof ZXing==='undefined'||!navigator.mediaD
  const hints=new Map();hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.CODE_39,ZXing.BarcodeFormat.CODE_93,ZXing.BarcodeFormat.ITF,ZXing.BarcodeFormat.CODABAR]);
  const reader=new ZXing.BrowserMultiFormatReader(hints,250);
  const close=()=>{stopped=true;try{reader.reset()}catch(e){}ov.remove();document.documentElement.style.overflow='';render()};
- const addLine=(p,m,x)=>{n++;const r=m.row||m.base;const chips=!m.sure&&x&&m.cands.length>1?h('div',{class:'scchips'},...m.cands.slice(0,10).map(c=>h('button',{class:'btn sm',onclick:()=>{gfResolve(x,c,p.barcode);line.className='scl ok';line.firstChild.textContent='✓';chips.remove();sub.textContent=(c[2]||'')+' · Nr. '+c[0]}},(c[0]!==(r&&r[0])?c[0]+' ':'')+(c[2]&&c[2]!=='Grundartikel'?c[2]:c[1])))):null;
+ const addLine=(p,m,x)=>{n++;const r=m.row||m.base;const chips=!m.sure&&x&&m.cands.length>1?h('div',{class:'scchips'},...m.cands.slice(0,6).map((c,ci)=>h('button',{class:'btn sm'+(ci===0?' pri':''),onclick:()=>{gfResolve(x,c,p.barcode);line.className='scl ok';line.firstChild.textContent='✓';chips.remove();sub.textContent=scVarShort(c[2])+' · Nr. '+c[0]}},(c[0]!==(r&&r[0])?c[0]+' ':'')+(c[2]&&c[2]!=='Grundartikel'?scVarShort(c[2]):c[1])))):null;
   const sub=h('div',{class:'sm'},r?(m.row&&r[2]&&r[2]!=='Grundartikel'?r[2]:(m.row?'':'Variante wählen:'))+' · Nr. '+r[0]+(m.why?' – '+m.why:''):[p.artnr,p.variant].filter(Boolean).join(' · ')+(m.why?' – '+m.why:''));
   const line=h('div',{class:'scl '+(m.sure?'ok':'chk')},h('span',{},m.sure?'✓':'⚠'),
    h('div',{style:'flex:1;min-width:0'},h('b',{},r?r[1]:(p.name||'Unbekannt')),sub,chips),
@@ -4922,6 +4926,7 @@ function phCard(){const card=(...k)=>h('div',{class:'card',style:'margin-bottom:
    h('label',{class:'sm'},'Name dieses Handys (wird am PC angezeigt)'),nm,
    standalone?null:h('div',{class:'warn sm',style:'margin-top:14px'},'Tipp: In Safari unten auf „Teilen“ → „Zum Home-Bildschirm“ tippen. Dann startet die Zentrale wie eine App und funktioniert auch offline.'),
    PHC.log&&PHC.log.length?h('details',{style:'margin-top:14px'},h('summary',{class:'sm'},'Verbindungsprotokoll'),h('pre',{class:'sm',style:'white-space:pre-wrap;margin:6px 0 0;font-size:11px'},PHC.log.join('\n'))):null,
+   h('div',{class:'sm mu',style:'margin-top:14px'},'Version: '+(typeof APP_VER!=='undefined'?APP_VER.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d).*/,'$3.$2.$1 $4:$5'):'alt'),' ',h('button',{class:'btn sm',onclick:()=>phUpdateNow()},'Neu laden')),
    h('div',{class:'sm mu',style:'margin-top:14px'},'Nicht am Handy möglich: Sage-Import, gemeinsamer Ordner, automatische Sicherung – das machen die PCs.'))}
  const code=S.settings.phoneCode;
  if(!code)return card(h('p',{class:'sm'},'Damit kannst du die Zentrale am Handy verwenden – auch offline. Das Handy gleicht automatisch mit dieser Zentrale ab, sobald es Internet hat und die Zentrale hier offen ist. Die Daten gehen direkt und verschlüsselt vom Handy zum PC und werden nirgends online gespeichert.'),
