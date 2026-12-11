@@ -3021,6 +3021,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
+const APP_VER='20261211115036';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -4877,7 +4878,8 @@ async function phSyncOne(c){
   return reply}
  return null}
 /* ---------- Anzeige ---------- */
-function phChip(){if(IS_PHONE){if(!PH_CODE)return h('button',{class:'btn sm pri',onclick:()=>{VIEW='data';render()}},'📱 Mit PC koppeln');
+function phChip(){if(IS_PHONE&&typeof PH_NEWVER!=='undefined'&&PH_NEWVER)return h('button',{class:'btn sm pri',onclick:()=>phUpdateNow()},'🔄 Neue Version – tippen');
+ if(IS_PHONE){if(!PH_CODE)return h('button',{class:'btn sm pri',onclick:()=>{VIEW='data';render()}},'📱 Mit PC koppeln');
   const p=PHC.pending;const wait=p?p+' Änderung'+(p>1?'en':'')+' warten':'';
   const txt=PHC.artPct!=null?'⏳ Artikel '+PHC.artPct+' %':PHC.state==='syncing'||PHC.state==='connecting'?'⏳ gleicht ab …':PHC.state==='ok'&&!p?'✓ abgeglichen'+(PHC.lastOk?' '+phTime(PHC.lastOk):'')+(PHC.nPc>1?' ('+PHC.nPc+' PCs)':''):
    (wait||(PHC.lastOk?'Stand '+phTime(PHC.lastOk)+(new Date().toDateString()!==PHC.lastOk.toDateString()?' ('+fd(PHC.lastOk.toISOString().slice(0,10))+')':''):'noch nie abgeglichen'))+(PHC.state==='offline'?' · offline':PHC.state==='nopc'?' · PC nicht erreichbar':PHC.state==='error'?' · '+(PHC.err==='Code passt nicht'?'Code passt nicht':'Fehler'):'');
@@ -4992,6 +4994,14 @@ async function phSharePdf(doc,title){let blob;try{blob=phPdfFrom(doc,title)}catc
  const f=new File([blob],name,{type:'application/pdf'});
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:name})}catch(e){}return}
  const a=h('a',{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
+
+/* Neue Version am Handy erkennen und mit einem Tipp laden */
+let PH_NEWVER=false;
+async function phCheckVersion(){if(!IS_PHONE||!navigator.onLine||location.protocol==='file:')return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=(await r.json()).v;
+ if(v&&v!==APP_VER&&!PH_NEWVER){PH_NEWVER=true;renderChrome()}}catch(e){}}
+async function phUpdateNow(){toast('Neue Version wird geladen …');try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg){await reg.update().catch(()=>{});}
+ const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)))}catch(e){}setTimeout(()=>location.reload(),400)}
+if(IS_PHONE){setTimeout(phCheckVersion,3000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')phCheckVersion()});setInterval(phCheckVersion,10*60000)}
 
 (async()=>{
  try{IDB=await idbOpen();const st=await idbGet('state');
