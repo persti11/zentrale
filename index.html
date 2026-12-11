@@ -3021,7 +3021,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261211115036';
+const APP_VER='20261211115134';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -4141,6 +4141,8 @@ function copyText(t,msg){const fb=()=>{const p=document.querySelector('dialog[op
 /* ================= Lager Grafenstein → Hauptlager (Mitnehmliste) ================= */
 let GFF={st:'open',q:'',von:'Grafenstein',ziel:'Hauptlager'};
 const GF_ROUTES=[['Grafenstein','Hauptlager'],['Hauptlager','Grafenstein'],['Grafenstein','Graz'],['Graz','Hauptlager'],['Hauptlager','Graz']];
+function gfRouteSel(x,onch){const sel=h('select',{title:'Strecke ändern',style:'max-width:100%'},...GF_ROUTES.map(([v,z])=>{const o=h('option',{value:v+'|'+z},v+' → '+z);if(gfVon(x)===v&&gfZiel(x)===z)o.selected=true;return o}));
+ sel.addEventListener('change',()=>{const [v,z]=sel.value.split('|');onch(v,z)});return sel}
 const gfVon=x=>x.von||'Grafenstein',gfZiel=x=>x.ziel||'Hauptlager',gfOnRoute=x=>gfVon(x)===GFF.von&&gfZiel(x)===GFF.ziel;
 const gfOpen=()=>(S.gf||[]).filter(x=>x.status!=='mitgenommen');
 const gfOpenN=()=>gfOpen().length;
@@ -4154,7 +4156,8 @@ function gfDialog(x){const isNew=!x;x=x?Object.assign({},x):{id:uid('gf'),datum:
  const fld=(l,el)=>h('label',{class:'fld'},h('span',{class:'sm mu'},l),el);
  openDlg(isNew?'Artikel für Grafenstein-Liste':'Eintrag bearbeiten',h('div',{class:'grid2',style:'display:grid;grid-template-columns:1fr 1fr;gap:10px'},
    h('div',{style:'grid-column:1/-1'},fld('Artikel',inp('artikel','z. B. Tacks AS-V Pro Helm'))),fld('Größe / Variante',inp('groesse','z. B. SR M, 85 P28 L')),fld('Menge',inp('menge','1','number')),
-   h('div',{style:'grid-column:1/-1'},fld('Notiz',inp('notiz','z. B. für Kunde Huber, Regal 3 …')))),
+   h('div',{style:'grid-column:1/-1'},fld('Notiz',inp('notiz','z. B. für Kunde Huber, Regal 3 …'))),
+   h('div',{style:'grid-column:1/-1'},fld('Strecke',gfRouteSel(x,(v,z)=>{x.von=v;x.ziel=z})))),
   [isNew?null:h('button',{class:'btn',onclick:()=>{if(!confirm('Eintrag löschen?'))return;S.gf=(S.gf||[]).filter(y=>y.id!==x.id);save();document.getElementById('dlg').close();render()}},'Löschen'),h('span',{class:'grow'}),
    h('button',{class:'btn',onclick:()=>document.getElementById('dlg').close()},'Abbrechen'),
    h('button',{class:'btn pri',onclick:()=>{const art=f.artikel.value.trim();if(!art){toast('Bitte einen Artikel eintragen.');return}
@@ -4175,7 +4178,7 @@ function viewGF(){const all=S.gf||[];
    .sort((a,b)=>(a.status==='mitgenommen')-(b.status==='mitgenommen')||(GFF.st==='done'?String(b.am).localeCompare(String(a.am)):(a.created||0)-(b.created||0)));
   const stk=cur.reduce((s,x)=>s+(Number(x.menge)||0),0);
   box.replaceChildren(h('div',{class:'mu',style:'margin-bottom:8px'},cur.length+' Positionen · '+stk+' Stück'),
-   cur.length?h('div',{class:'tw'},h('table',{class:'t'},h('thead',{},h('tr',{},h('th',{},'Mitgenommen'),h('th',{},'Menge'),h('th',{},'Artikel'),h('th',{},'Notiz'),h('th',{},'Hinzugefügt'),h('th',{},''))),
+   cur.length?h('div',{class:'tw'},h('table',{class:'t'},h('thead',{},h('tr',{},h('th',{},'Mitgenommen'),h('th',{},'Menge'),h('th',{},'Artikel'),h('th',{},'Notiz'),h('th',{},'Hinzugefügt / Strecke'),h('th',{},''))),
     h('tbody',{},cur.map(x=>{const done=x.status==='mitgenommen';const r=x.artnr?artRow(x):null;
      const minus=h('button',{class:'btn sm',title:'Weniger',onclick:()=>{if((Number(x.menge)||1)<=1){if(confirm('Von der Liste nehmen?')){S.gf=S.gf.filter(y=>y.id!==x.id);save();render()}return}x.menge=(Number(x.menge)||1)-1;save();render()}},'−');
      const plus=h('button',{class:'btn sm',title:'Mehr',onclick:()=>{x.menge=(Number(x.menge)||0)+1;save();render()}},'＋');
@@ -4186,7 +4189,7 @@ function viewGF(){const all=S.gf||[];
        h('div',{class:'sm mu'},[x.groesse,r?'Sage-Lager: '+r[4]:''].filter(Boolean).join(' · ')),
        x.artnr?h('button',{class:'btn sm',title:'Art.-Nr. kopieren',style:'margin-top:4px',onclick:()=>copyText(x.artnr,'Art.-Nr. '+x.artnr+' kopiert')},'📋 '+x.artnr):null,
        x.check&&x.hint?h('div',{class:'sm warn'},x.hint):null),
-      h('td',{class:'sm'},x.notiz||''),h('td',{class:'sm mu'},fd(x.datum)+(x.by?' · '+x.by:'')),
+      h('td',{class:'sm'},x.notiz||''),h('td',{class:'sm mu'},h('div',{},fd(x.datum)+(x.by?' · '+x.by:'')),gfRouteSel(x,(v,z)=>{x.von=v;x.ziel=z;save();render();toast('Verschoben: '+v+' → '+z)})),
       h('td',{},h('button',{class:'icon',title:'Bearbeiten',onclick:()=>gfDialog(x)},'✎'),h('button',{class:'icon',title:'Löschen',onclick:()=>{if(!confirm('„'+x.artikel+'“ von der Liste löschen?'))return;S.gf=S.gf.filter(y=>y.id!==x.id);save();render()}},'×')))})))):
    h('div',{class:'card empty'},all.length?(GFF.st==='open'?'Alles mitgenommen 👍':'Nichts gefunden.'):'Noch nichts auf der Liste. Oben einen Artikel suchen oder „＋ Freier Artikel“.'))};
  q.addEventListener('input',debounce(()=>{GFF.q=q.value;run()},150));run();
