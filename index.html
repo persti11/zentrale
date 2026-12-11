@@ -4139,7 +4139,7 @@ function copyText(t,msg){const fb=()=>{const p=document.querySelector('dialog[op
  if(fb()){done(true);return}if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(()=>done(true),()=>done(false));else done(false)}
 /* ================= Lager Grafenstein → Hauptlager (Mitnehmliste) ================= */
 let GFF={st:'open',q:'',von:'Grafenstein',ziel:'Hauptlager'};
-const GF_ROUTES=[['Grafenstein','Hauptlager'],['Grafenstein','Graz'],['Graz','Hauptlager'],['Hauptlager','Graz']];
+const GF_ROUTES=[['Grafenstein','Hauptlager'],['Hauptlager','Grafenstein'],['Grafenstein','Graz'],['Graz','Hauptlager'],['Hauptlager','Graz']];
 const gfVon=x=>x.von||'Grafenstein',gfZiel=x=>x.ziel||'Hauptlager',gfOnRoute=x=>gfVon(x)===GFF.von&&gfZiel(x)===GFF.ziel;
 const gfOpen=()=>(S.gf||[]).filter(x=>x.status!=='mitgenommen');
 const gfOpenN=()=>gfOpen().length;
