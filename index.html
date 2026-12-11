@@ -184,6 +184,7 @@ html.phone .dlg-f{padding-bottom:max(12px,env(safe-area-inset-bottom))}
 .scl{display:flex;gap:10px;align-items:center;background:#222;border-radius:10px;padding:8px 10px;margin-bottom:6px}
 .scl.ok>span{color:#4caf50;font-size:20px}.scl.chk>span{color:#ffb300;font-size:20px}
 .scl .sm{color:#bbb}
+.scchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.scchips .btn{min-height:32px;font-size:13px}
 .scbusy{position:fixed;inset:0;z-index:250;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px}
 html.phone .phdoc{position:fixed;inset:0;z-index:200;background:#fff;display:flex;flex-direction:column}
 html.phone .phdoc-h{display:flex;gap:8px;align-items:center;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));background:#000;border-bottom:4px solid var(--ac)}
@@ -3021,7 +3022,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261211115134';
+const APP_VER='20261211115743';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -4230,7 +4231,7 @@ const scNorm=s=>String(s||'').toLowerCase().replace(/ß/g,'ss').replace(/,/g,'.'
 const scTok=s=>scNorm(s).split(/[\s;:/|·,()"“”'_-]+/).map(t=>t.replace(/^[.]+|[.]+$/g,'')).filter(Boolean);
 const eanKey=c=>{c=String(c||'').replace(/\D/g,'');return c.length>=8&&c.length<=14?c.padStart(14,'0'):''};
 function scEanIndex(){const m=new Map();for(const r of ART.rows||[]){const k=eanKey(r[11]);if(k&&!m.has(k))m.set(k,r)}
- for(const e of S.eanMap||[]){const r=(ART.rows||[]).find(x=>x[0]===e.artnr&&(x[2]||'')===(e.v||''));if(r)m.set(eanKey(e.ean),r)}return m}
+ for(const e of S.eanMap||[]){if(!e.m)continue;const r=(ART.rows||[]).find(x=>x[0]===e.artnr&&(x[2]||'')===(e.v||''));if(r)m.set(eanKey(e.ean),r)}return m}
 /* Text vom Etikett auswerten */
 function scParse(txt,barcode){const lines=String(txt||'').split('\n').map(l=>l.replace(/\s+/g,' ').trim()).filter(l=>l.length>1);
  const all=lines.join('\n');let artnr='';
@@ -4243,33 +4244,45 @@ function scParse(txt,barcode){const lines=String(txt||'').split('\n').map(l=>l.r
  const varLines=lines.slice(ni>=0?ni+1:ai+1,priceI>ni?priceI:undefined).filter(l=>!/\b\d{10,}\b/.test(l));
  let bc=barcode||'';if(!bc){const b=all.replace(/ /g,'').match(/\b\d{12,13}\b/);if(b)bc=b[0]}
  return{artnr,name,variant:varLines.join(' ').trim(),barcode:bc,raw:all}}
-/* Zur passenden Sage-Zeile zuordnen */
-function scMatch(p){const rows=ART.rows||[];const out={row:null,sure:false,cands:[],why:''};
- const vt=scTok(p.variant).filter(t=>t.length<=6||/\d/.test(t));
- const score=r=>{const rt=new Set(scTok(r[2]));let s=0;for(const t of vt)if(rt.has(t))s+=2;else if([...rt].some(x=>x.startsWith(t)||t.startsWith(x)))s+=0.5;return s};
- let cand=p.artnr?rows.filter(r=>r[0]===p.artnr):[];
- if(!cand.length&&p.artnr){/* ein Lesefehler in der Nummer? */const near=rows.filter(r=>r[0].length===p.artnr.length&&[...r[0]].filter((c,i)=>c!==p.artnr[i]).length===1);const ids=[...new Set(near.map(r=>r[0]))];if(ids.length===1){cand=near;out.why='Art.-Nr. leicht korrigiert ('+p.artnr+' → '+ids[0]+')'}}
+/* Zur passenden Sage-Zeile zuordnen.
+   Art.-Nummern unterscheiden sich oft nur in einer Ziffer (z. B. 06020158 SR / 06020159 JR) – deshalb werden alle Nummern
+   mit höchstens einer abweichenden Ziffer geprüft und mit Bezeichnung + Variantenzeile vom Etikett verglichen. */
+const scNameTok=s=>scTok(s).filter(t=>t.length>=2&&!/^(ccm|bauer|warrior|true|ops|der|die|das|und)$/.test(t));
+function scMatch(p){const rows=ART.rows||[];const out={row:null,base:null,sure:false,cands:[],why:''};
+ let vt=[...new Set(scTok(p.variant).filter(t=>(t.length<=8||/\d/.test(t))&&/[a-z0-9]/.test(t)&&(t.length>1||/^[sml]$/.test(t))))];const nt=new Set(scNameTok(p.name));
  const byEan=p.barcode?scEanIndex().get(eanKey(p.barcode)):null;
- if(cand.length){out.cands=cand;
-  if(cand.length===1){out.row=cand[0];out.sure=true}
-  else{const sc=cand.map(r=>[r,score(r)]).sort((a,b)=>b[1]-a[1]);
-   if(byEan&&cand.includes(byEan)){out.row=byEan;out.sure=true;out.why='Variante über Barcode'}
-   else if(sc[0][1]>0&&(sc.length<2||sc[0][1]>sc[1][1])){out.row=sc[0][0];out.sure=vt.length>0&&sc[0][1]===2*vt.length;if(!out.sure)out.why='Variante vom Etikett („'+p.variant+'“) nicht genau gefunden – bitte prüfen'}
-   else{out.row=sc[0][1]>0?sc[0][0]:null;out.why='Variante nicht eindeutig'}}
-  if(out.why.startsWith('Art.-Nr. leicht korrigiert'))out.sure=false;
-  if(byEan&&out.row&&byEan!==out.row)out.why=(out.why?out.why+' · ':'')+'Barcode gehört in Sage zu einem anderen Artikel – Etikett hat Vorrang';
-  return out}
- if(byEan){out.row=byEan;out.cands=rows.filter(r=>r[0]===byEan[0]);out.sure=!p.artnr;out.why=p.artnr?'Art.-Nr. nicht gefunden, nur über Barcode':'über Barcode';return out}
- const q=[p.name,p.variant].filter(Boolean).join(' ');if(q.trim().length>3){const r=searchArt(q,{limit:5});if(r.rows.length){out.row=r.rows[0];out.cands=r.rows;out.why='nur über die Bezeichnung gefunden'}}
- if(!out.row)out.why='nicht in Sage gefunden';return out}
-function scLearn(barcode,row){const k=eanKey(barcode);if(!k||!row)return;S.eanMap=(S.eanMap||[]).filter(e=>eanKey(e.ean)!==k);S.eanMap.push({id:'ean'+k,ean:k,artnr:row[0],v:row[2]||''})}
+ const vScore=r=>{const rt=new Set(scTok(r[2]));let s=0,all=vt.length>0;for(const t of vt){if(rt.has(t))s+=2;else{all=false;if([...rt].some(x=>x.length>2&&(x.startsWith(t)||t.startsWith(x))))s+=.5}}return{s,all}};
+ const nScore=r=>{const rt=scNameTok(r[1]);let s=0;for(const t of rt)if(nt.has(t))s+=1;else if(t.length>=4&&[...nt].some(x=>x.length>=4&&(x.includes(t)||t.includes(x))))s+=.5;
+   /* Größenkennung SR/JR/INT/YTH im Namen muss passen, wenn sie am Etikett gelesen wurde */
+   for(const k of ['sr','jr','int','yth','snr','jnr'])if(nt.has(k)&&rt.length&&!rt.includes(k)&&rt.some(x=>['sr','jr','int','yth','snr','jnr'].includes(x)))s-=3;return s};
+ let pool=[];
+ if(p.artnr){pool=rows.filter(r=>r[0].length===p.artnr.length&&[...r[0]].filter((c,i)=>c!==p.artnr[i]).length<=1)}
+ if(byEan&&!pool.includes(byEan))pool.push(byEan);
+ if(!pool.length){const q=[p.name,p.variant].filter(Boolean).join(' ');if(q.trim().length>3){const r=searchArt(q,{limit:8});pool=r.rows}}
+ if(!pool.length){out.why='nicht in Sage gefunden';return out}
+ /* kurze Lesefehler (z. B. „2c“, „a1“) ignorieren, wenn sie bei keiner Variante vorkommen */
+ {const U=new Set(pool.flatMap(r=>scTok(r[2])));vt=vt.filter(t=>t.length>2||U.has(t))}
+ const sc=pool.map(r=>{const v=vScore(r),n=nScore(r);let t=v.s+(v.all?2:0)+n+(r[0]===p.artnr?1.5:0)+(r===byEan?2:0);return{r,t,all:v.all,v:v.s}}).sort((a,b)=>b.t-a.t);
+ const best=sc[0],second=sc.find(x=>x.r!==best.r);const margin=second?best.t-second.t:99;
+ out.cands=pool.filter(r=>r[0]===best.r[0]);if(out.cands.length<2)out.cands=sc.slice(0,8).map(x=>x.r);
+ const onlyOne=pool.filter(r=>r[0]===best.r[0]).length===1;
+ if(margin<1&&!onlyOne){out.base=best.r;out.why='Variante nicht eindeutig – bitte auswählen';return out}
+ out.row=best.r;
+ const exact=best.r[0]===p.artnr;
+ out.sure=exact&&(onlyOne||best.all)&&margin>=1.5;
+ if(!exact&&p.artnr)out.why='Art.-Nr. am Etikett vermutlich falsch gelesen ('+p.artnr+' → '+best.r[0]+') – bitte prüfen';
+ else if(!p.artnr&&best.r===byEan)out.why='nur über Barcode gefunden – bitte prüfen';
+ else if(!out.sure)out.why='Variante vom Etikett („'+(p.variant||'–')+'“) nicht genau gefunden – bitte prüfen';
+ if(byEan&&byEan!==best.r&&exact)out.why=(out.why?out.why+' · ':'')+'Barcode gehört in Sage zu einem anderen Artikel';
+ return out}
+function scLearn(barcode,row,manual){if(!manual)return;const k=eanKey(barcode);if(!k||!row)return;S.eanMap=(S.eanMap||[]).filter(e=>eanKey(e.ean)!==k);S.eanMap.push({id:'ean'+k,ean:k,artnr:row[0],v:row[2]||'',m:1})}
 /* Bild vorbereiten: verkleinern; Barcode suchen; wenn gefunden, das Etikett rund um den Barcode gerade ausschneiden (viel bessere Texterkennung) */
 async function scLoad(file){const img=await createImageBitmap(file);const sc=Math.min(1,2000/Math.max(img.width,img.height));const W=Math.round(img.width*sc),H=Math.round(img.height*sc);
  const cv=document.createElement('canvas');cv.width=W;cv.height=H;cv.getContext('2d').drawImage(img,0,0,W,H);return cv}
 function scGray(c){const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const g=o.getContext('2d');g.drawImage(c,0,0);const d=g.getImageData(0,0,o.width,o.height),A=d.data;
  for(let i=0;i<A.length;i+=4){let y=.299*A[i]+.587*A[i+1]+.114*A[i+2];y=Math.max(0,Math.min(255,(y-128)*1.6+128));A[i]=A[i+1]=A[i+2]=y}g.putImageData(d,0,0);return o.toDataURL('image/png')}
 async function scBarcode(url){if(typeof ZXing==='undefined')return null;try{const hints=new Map();hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
-  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.CODE_39]);
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.CODE_39,ZXing.BarcodeFormat.CODE_93,ZXing.BarcodeFormat.ITF,ZXing.BarcodeFormat.CODABAR]);
   const r=await new ZXing.BrowserMultiFormatReader(hints).decodeFromImageUrl(url);return r?{text:r.getText(),pts:(r.getResultPoints()||[]).map(p=>[p.getX(),p.getY()])}:null}catch(e){return null}}
 function scCropLabel(cv,pts){if(!pts||pts.length<2)return null;const a=pts[0],b=pts[pts.length-1];const bw=Math.hypot(b[0]-a[0],b[1]-a[1]);if(bw<60)return null;
  const ang=Math.atan2(b[1]-a[1],b[0]-a[0]),cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2;const scale=Math.max(1,Math.min(2.2,1300/(1.6*bw)));
@@ -4288,7 +4301,7 @@ function scanLabel(onResult){scPick(async f=>{const st=h('div',{class:'sm mu'},'
  try{const p=await scReadLabel(f,t=>{st.textContent=t});const m=scMatch(p);ov.remove();onResult(p,m)}
  catch(e){ov.remove();toast('Lesen ging nicht: '+(e&&e.message||e)+(navigator.onLine?'':' – beim ersten Mal braucht die Texterkennung Internet.'),7000)}})}
 /* Ergebnis → Grafenstein-Liste */
-function gfFromScan(p,m,quiet){const r=m.row;const x=gfAdd(r,1,{quiet,check:!m.sure,label:{artnr:p.artnr,name:p.name,variant:p.variant,barcode:p.barcode},hint:m.why,fallback:r?null:[p.name||('Art.-Nr. '+p.artnr),p.variant].filter(Boolean).join(' – ')});
+function gfFromScan(p,m,quiet){const r=m.row||(m.base?Object.assign([...m.base],{2:''}):null);const x=gfAdd(r,1,{quiet,check:!m.sure,label:{artnr:p.artnr,name:p.name,variant:p.variant,barcode:p.barcode},hint:m.why,fallback:r?null:[p.name||('Art.-Nr. '+p.artnr),p.variant].filter(Boolean).join(' – ')});
  if(m.sure&&r&&p.barcode)scLearn(p.barcode,r);save();if(quiet)return x;
  const desc=r?(r[1]+(r[2]&&r[2]!=='Grundartikel'?' – '+r[2]:'')):(p.name||'Unbekannter Artikel');
  openDlg(m.sure?'✓ Erkannt':'⚠ Bitte kontrollieren',h('div',{},
@@ -4304,7 +4317,7 @@ function gfFromScan(p,m,quiet){const r=m.row;const x=gfAdd(r,1,{quiet,check:!m.s
 function gfResolve(x,row,barcode){x.artnr=row[0];x.var=row[2]==='Grundartikel'?'':row[2];x.groesse=x.var;x.artikel=row[1];x.check=false;x.hint='';
  const dup=(S.gf||[]).find(y=>y!==x&&y.status!=='mitgenommen'&&gfZiel(y)===gfZiel(x)&&gfVon(y)===gfVon(x)&&y.artnr===x.artnr&&(y.var||'')===(x.var||''));
  if(dup){dup.menge=(Number(dup.menge)||0)+(Number(x.menge)||1);S.gf=S.gf.filter(y=>y!==x)}
- if(barcode||(x.label&&x.label.barcode))scLearn(barcode||x.label.barcode,row);save();render()}
+ if(barcode||(x.label&&x.label.barcode))scLearn(barcode||x.label.barcode,row,true);save();render()}
 function gfCheckDialog(x){const l=x.label||{};let cands=l.artnr?(ART.rows||[]).filter(r=>r[0]===l.artnr):[];
  openDlg('⚠ Artikel zuordnen',h('div',{},
    h('div',{class:'sm'},'Vom Etikett gelesen: ',h('b',{},[l.artnr&&'Art.-Nr. '+l.artnr,l.name,l.variant,l.barcode&&'Barcode '+l.barcode].filter(Boolean).join(' · ')||x.artikel)),
@@ -4319,11 +4332,13 @@ function scBeep(ok){try{if(navigator.vibrate)navigator.vibrate(ok?60:[80,60,80])
 function scanLive(onScan,title){if(typeof ZXing==='undefined'||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){scanLabel((p,m)=>onScan(p,m,false));return}
  const video=h('video',{playsinline:'',muted:'',autoplay:'',style:'width:100%;height:100%;object-fit:cover;background:#000'});video.setAttribute('playsinline','');video.muted=true;
  const st=h('div',{class:'scst'},'Barcode vom Etikett ins Bild halten … (gleicher Artikel nochmal: kurz wegziehen, dann wieder hinhalten)');const list=h('div',{class:'sclist'});let n=0,busy=false,last={code:'',t:0},stopped=false;
- const hints=new Map();hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.CODE_39]);
+ const hints=new Map();hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.CODE_39,ZXing.BarcodeFormat.CODE_93,ZXing.BarcodeFormat.ITF,ZXing.BarcodeFormat.CODABAR]);
  const reader=new ZXing.BrowserMultiFormatReader(hints,250);
  const close=()=>{stopped=true;try{reader.reset()}catch(e){}ov.remove();document.documentElement.style.overflow='';render()};
- const addLine=(p,m,x)=>{n++;const r=m.row;const line=h('div',{class:'scl '+(m.sure?'ok':'chk')},h('span',{},m.sure?'✓':'⚠'),
-   h('div',{style:'flex:1;min-width:0'},h('b',{},r?r[1]:(p.name||'Unbekannt')),h('div',{class:'sm'},r?(r[2]&&r[2]!=='Grundartikel'?r[2]:'')+' · Nr. '+r[0]:[p.artnr,p.variant].filter(Boolean).join(' · ')+(m.why?' – '+m.why:''))),
+ const addLine=(p,m,x)=>{n++;const r=m.row||m.base;const chips=!m.sure&&x&&m.cands.length>1?h('div',{class:'scchips'},...m.cands.slice(0,10).map(c=>h('button',{class:'btn sm',onclick:()=>{gfResolve(x,c,p.barcode);line.className='scl ok';line.firstChild.textContent='✓';chips.remove();sub.textContent=(c[2]||'')+' · Nr. '+c[0]}},(c[0]!==(r&&r[0])?c[0]+' ':'')+(c[2]&&c[2]!=='Grundartikel'?c[2]:c[1])))):null;
+  const sub=h('div',{class:'sm'},r?(m.row&&r[2]&&r[2]!=='Grundartikel'?r[2]:(m.row?'':'Variante wählen:'))+' · Nr. '+r[0]+(m.why?' – '+m.why:''):[p.artnr,p.variant].filter(Boolean).join(' · ')+(m.why?' – '+m.why:''));
+  const line=h('div',{class:'scl '+(m.sure?'ok':'chk')},h('span',{},m.sure?'✓':'⚠'),
+   h('div',{style:'flex:1;min-width:0'},h('b',{},r?r[1]:(p.name||'Unbekannt')),sub,chips),
    h('button',{class:'btn sm',onclick:()=>{if(x){if((Number(x.menge)||1)>1)x.menge--;else S.gf=(S.gf||[]).filter(y=>y.id!==x.id);save()}line.remove();n--;cnt.textContent=String(n)}},'↶'));list.prepend(line);cnt.textContent=String(n)};
  const handle=async(text,pts)=>{if(stopped)return;const now=Date.now();const same=text===last.code;const gap=now-(last.seen||0);if(same)last.seen=now;if(busy)return;
   /* gleiches Etikett zählt erst wieder, wenn es kurz aus dem Bild war */ if(same&&gap<1500)return;busy=true;last={code:text,t:now,seen:now};
@@ -4331,7 +4346,10 @@ function scanLive(onScan,title){if(typeof ZXing==='undefined'||!navigator.mediaD
    const w=await ocrWorker();const crop=scCropLabel(cv,pts);let p=null;
    if(crop){const r=await w.recognize(scGray(crop));p=scParse(r.data.text,text)}
    if(!p||!p.artnr){const r=await w.recognize(scGray(cv));const q=scParse(r.data.text,text);if(!p||q.artnr)p=q}
-   const m=scMatch(p);const x=onScan(p,m,true);scBeep(m.sure);addLine(p,m,x);st.textContent=(m.sure?'✓ ':'⚠ ')+'Eingetragen – nächstes Etikett …'}
+   let m=scMatch(p);
+   if(!m.sure){/* nicht sicher → zweites Bild probieren */st.textContent='Nochmal lesen …';await new Promise(r=>setTimeout(r,250));const cv2=document.createElement('canvas');cv2.width=video.videoWidth;cv2.height=video.videoHeight;cv2.getContext('2d').drawImage(video,0,0);
+    const c2=scCropLabel(cv2,pts);const r2=await w.recognize(scGray(c2||cv2));const p2=scParse(r2.data.text,text);const m2=scMatch(p2);if(m2.sure||(!m.row&&m2.row)){p=p2;m=m2}}
+   const x=onScan(p,m,true);scBeep(m.sure);addLine(p,m,x);st.textContent=(m.sure?'✓ ':'⚠ ')+'Eingetragen – nächstes Etikett …'}
   catch(e){scBeep(false);st.textContent='Fehler: '+(e&&e.message||e)}
   finally{last.seen=Date.now();busy=false}};
  const manual=async()=>{if(busy)return;busy=true;st.textContent='Lese Etikett (ohne Barcode) …';try{const cv=document.createElement('canvas');cv.width=video.videoWidth;cv.height=video.videoHeight;cv.getContext('2d').drawImage(video,0,0);
