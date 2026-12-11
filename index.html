@@ -3022,7 +3022,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261211120916';
+const APP_VER='20261211122113';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -4185,7 +4185,8 @@ function viewGF(){const all=S.gf||[];
      const plus=h('button',{class:'btn sm',title:'Mehr',onclick:()=>{x.menge=(Number(x.menge)||0)+1;save();render()}},'＋');
      return h('tr',{class:done?'closed':''},
       h('td',{},h('label',{class:'row',style:'gap:6px;cursor:pointer'},h('input',{type:'checkbox',checked:done,style:'width:22px;height:22px',onchange:e=>gfSet(x,e.target.checked?'mitgenommen':'offen')}),done?h('span',{class:'sm pos'},'✓ '+fd(x.am)):h('span',{class:'sm mu'},'offen'))),
-      h('td',{},done?h('b',{},String(x.menge)):h('div',{class:'row',style:'gap:6px;flex-wrap:nowrap'},minus,h('b',{style:'min-width:22px;text-align:center'},String(x.menge)),plus)),
+      h('td',{},done?h('b',{},String(x.menge)):h('div',{class:'row',style:'gap:6px;flex-wrap:nowrap'},minus,(()=>{const i=h('input',{type:'number',inputmode:'numeric',min:'1',value:String(x.menge),style:'width:58px;text-align:center;font-weight:700;padding:6px 4px',onfocus:e=>e.target.select()});
+       const set=()=>{const v=Math.round(Number(i.value));if(!(v>0)){i.value=String(x.menge);return}if(v!==Number(x.menge)){x.menge=v;save();render()}};i.addEventListener('change',set);i.addEventListener('keydown',e=>{if(e.key==='Enter')i.blur()});return i})(),plus)),
       h('td',{},x.check?h('button',{class:'btn sm',style:'background:#fff3cd;border-color:#e0b100;color:#6b5200;margin-bottom:4px',onclick:()=>gfCheckDialog(x)},'⚠ nachkontrollieren'):null,h('b',{style:'display:block'},x.artikel||'(unbekannt)'),
        h('div',{class:'sm mu'},[x.groesse,r?'Sage-Lager: '+r[4]:''].filter(Boolean).join(' · ')),
        x.artnr?h('button',{class:'btn sm',title:'Art.-Nr. kopieren',style:'margin-top:4px',onclick:()=>copyText(x.artnr,'Art.-Nr. '+x.artnr+' kopiert')},'📋 '+x.artnr):null,
