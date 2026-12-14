@@ -3010,7 +3010,7 @@ const DEFAULT_DISC=()=>({groups:['NHA/KAC','HCF','Stammkunde','Mitarbeiter'],
   'HCF':{'Schutz':[30,30],'Schläger':[35,35],'Skates':[0,0]},
   'Stammkunde':{'Schutz':[0,0],'Schläger':[0,30],'Skates':[0,30]},
   'Mitarbeiter':{'Schutz':[40,40],'Schläger':[40,40],'Skates':[40,40]}}});
-const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],
+const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],scanMap:[],
  staff:[{k:'m1',n:'Mitarbeiter 1'},{k:'m2',n:'Mitarbeiter 2'}],discounts:DEFAULT_DISC(),
  settings:{remindDays:7,maxRabatt:40,
   msgDa:'Hallo {vorname},\ndeine Bestellung ist bei uns eingetroffen: {artikel}.\n{betrag}\nDu kannst sie zu unseren Öffnungszeiten im Shop abholen.\n\nLiebe Grüße\nBuddy\'s Hockey',
@@ -3022,7 +3022,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261211122113';
+const APP_VER='20261214110454';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -3705,7 +3705,7 @@ function softRender(){const d=document.getElementById('dlg');const a=document.ac
    Änderungen werden pro Eintrag (Bestellung, Kunde, Aufgabe …) zusammengeführt – nichts wird stillschweigend überschrieben. */
 const SH_FILE='zentrale-daten.json',SH_ART='zentrale-artikel.json',SH_ARTI='zentrale-artikel-info.json';
 const SH_LOCAL=['lastBackup','lastAutoBackup','lastAutoFile','sageAuto'];   // je PC eigen
-const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap'];                   // pro Eintrag zusammenführen
+const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap','scanMap'];                   // pro Eintrag zusammenführen
 let SHDIR=null,shState='',shErr='',shBase=null,shBusy=false,shAgain=false,shT=null,shLastOk=null,shLastBy='',shLastAt='',shFileMod=0,shArtSeen='',shConfLast=0;
 let PCNAME='';let SHW=[];let LITE=false;let shArtLast=0;let shPollLast=0;
 const liteHidden=()=>LITE&&document.visibilityState!=='visible';
@@ -4250,7 +4250,11 @@ function scParse(txt,barcode){const lines=String(txt||'').split('\n').map(l=>l.r
    Art.-Nummern unterscheiden sich oft nur in einer Ziffer (z. B. 06020158 SR / 06020159 JR) – deshalb werden alle Nummern
    mit höchstens einer abweichenden Ziffer geprüft und mit Bezeichnung + Variantenzeile vom Etikett verglichen. */
 const scNameTok=s=>scTok(s).filter(t=>t.length>=2&&!/^(ccm|bauer|warrior|true|ops|der|die|das|und)$/.test(t));
+const scLabelKey=p=>p&&p.artnr?p.artnr+'|'+[...new Set(scTok(p.variant).filter(t=>t.length>1||/^[sml]$/.test(t)))].sort().join(' '):'';
 function scMatch(p){const rows=ART.rows||[];const out={row:null,base:null,sure:false,cands:[],why:''};
+ /* schon einmal von Hand zugeordnet? (gleiche Art.-Nr. + gleicher Etikett-Text) */
+ const lk=scLabelKey(p);const learned=lk&&(S.scanMap||[]).find(e=>e.id===lk);
+ if(learned){const r=rows.find(x=>x[0]===learned.artnr&&(x[2]||'')===(learned.v||''));if(r){out.row=r;out.sure=true;out.why='';out.cands=rows.filter(x=>x[0]===r[0]&&x[2]!=='Grundartikel');return out}}
  let vt=[...new Set(scTok(p.variant).filter(t=>(t.length<=8||/\d/.test(t))&&/[a-z0-9]/.test(t)&&(t.length>1||/^[sml]$/.test(t))))];const nt=new Set(scNameTok(p.name));
  const byEan=p.barcode?scEanIndex().get(eanKey(p.barcode)):null;
  const near1=(a,b)=>a.length===b.length&&a.length>=2&&[...a].filter((c,i)=>c!==b[i]).length===1;
@@ -4261,7 +4265,10 @@ function scMatch(p){const rows=ART.rows||[];const out={row:null,base:null,sure:f
    /* Größenkennung SR/JR/INT/YTH im Namen muss passen, wenn sie am Etikett gelesen wurde */
    for(const k of ['sr','jr','int','yth','snr','jnr'])if(nt.has(k)&&rt.length&&!rt.includes(k)&&rt.some(x=>['sr','jr','int','yth','snr','jnr'].includes(x)))s-=3;return s};
  let pool=[];
- if(p.artnr){pool=rows.filter(r=>r[0].length===p.artnr.length&&[...r[0]].filter((c,i)=>c!==p.artnr[i]).length<=1)}
+ if(p.artnr&&p.confirmed){pool=rows.filter(r=>r[0]===p.artnr)}
+ if(p.artnr&&!pool.length){pool=rows.filter(r=>r[0].length===p.artnr.length&&[...r[0]].filter((c,i)=>c!==p.artnr[i]).length<=1)}
+ /* „Grundartikel“ nur nehmen, wenn es keine echten Varianten gibt */
+ {const ids=new Set(pool.filter(r=>r[2]&&r[2]!=='Grundartikel').map(r=>r[0]));pool=pool.filter(r=>!(r[2]==='Grundartikel'&&ids.has(r[0])))}
  if(byEan&&!pool.includes(byEan))pool.push(byEan);
  if(!pool.length){const q=[p.name,p.variant].filter(Boolean).join(' ');if(q.trim().length>3){const r=searchArt(q,{limit:8});pool=r.rows}}
  if(!pool.length){out.why='nicht in Sage gefunden';return out}
@@ -4271,7 +4278,7 @@ function scMatch(p){const rows=ART.rows||[];const out={row:null,base:null,sure:f
  const best=sc[0],second=sc.find(x=>x.r!==best.r);const margin=second?best.t-second.t:99;
  out.cands=sc.filter(x=>x.r[0]===best.r[0]&&x.r[2]!=='Grundartikel').map(x=>x.r);if(out.cands.length<2)out.cands=sc.slice(0,8).map(x=>x.r);
  const onlyOne=pool.filter(r=>r[0]===best.r[0]).length===1;
- if(margin<1&&!onlyOne){out.base=best.r;out.why='Variante nicht eindeutig – bitte auswählen';return out}
+ if((margin<1||best.v<=.5)&&!onlyOne){out.base=best.r;out.why='Variante nicht eindeutig – bitte auswählen';return out}
  out.row=best.r;
  const exact=best.r[0]===p.artnr;
  out.sure=exact&&(onlyOne||best.all)&&margin>=1.5;
@@ -4293,17 +4300,43 @@ function scCropLabel(cv,pts){if(!pts||pts.length<2)return null;const a=pts[0],b=
  const ang=Math.atan2(b[1]-a[1],b[0]-a[0]),cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2;const scale=Math.max(1,Math.min(2.2,1300/(1.6*bw)));
  const x0=-0.75,y0=-1.1,x1=0.85,y1=-0.04;const c=document.createElement('canvas');c.width=Math.round((x1-x0)*bw*scale);c.height=Math.round((y1-y0)*bw*scale);
  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.scale(scale,scale);g.translate(-x0*bw,-y0*bw);g.rotate(-ang);g.translate(-cx,-cy);g.drawImage(cv,0,0);return c}
+/* Texterkennung in zwei Stufen: 1) ganzes Etikett, 2) Art.-Nr. (nur Ziffern) und Variantenzeile(n) einzeln vergrößert nachlesen */
+function scLinesOf(d){if(d.lines&&d.lines.length)return d.lines;const L=[];for(const b of d.blocks||[])for(const p of b.paragraphs||[])for(const l of p.lines||[])L.push(l);return L}
+function scCut(src,bb,padX,padY,scale){const x0=Math.max(0,bb.x0-padX),y0=Math.max(0,bb.y0-padY),x1=Math.min(src.width,bb.x1+padX),y1=Math.min(src.height,bb.y1+padY);
+ const c=document.createElement('canvas');c.width=Math.max(1,Math.round((x1-x0)*scale));c.height=Math.max(1,Math.round((y1-y0)*scale));const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(src,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);return c}
+async function scOcr(c,bc){const w=await ocrWorker();await w.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});
+ const gray=scGrayCanvas(c);const r=await w.recognize(gray,{},{text:true,blocks:true});const p=scParse(r.data.text,bc);
+ try{const lines=scLinesOf(r.data).filter(l=>l.text&&l.text.trim());
+  /* Art.-Nr.: Wort mit den meisten Ziffern in der Art.-Nr.-Zeile nur mit Ziffern nachlesen */
+  const ai=lines.findIndex(l=>/\d{5,}/.test(l.text.replace(/\s/g,''))&&!/\d{11,}/.test(l.text.replace(/\s/g,'')));
+  if(ai>=0){const al=lines[ai];const wd=(al.words||[]).filter(x=>/\d{4,}/.test(x.text)).sort((a,b)=>b.text.length-a.text.length)[0];const bb=(wd||al).bbox;const hh=bb.y1-bb.y0;
+   await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789'});const rr=await w.recognize(scCut(gray,bb,hh*.4,hh*.35,Math.max(1.5,48/Math.max(8,hh))));
+   const dg=(rr.data.text||'').replace(/\D/g,'');if(dg.length>=6&&dg.length<=10&&(!p.artnr||dg.length===p.artnr.length))p.artnr2=dg;
+   /* Variantenzeilen = Zeilen zwischen Bezeichnung und Preis */
+   const pi=lines.findIndex((l,i)=>i>ai&&/empf|store|preis|vk\b|€/i.test(l.text));const vl=lines.slice(ai+2,pi>ai?pi:ai+4).filter(l=>!/\d{10,}/.test(l.text.replace(/\s/g,'')));
+   if(vl.length){await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:''});const parts=[];
+    for(const l of vl.slice(0,2)){const hb=l.bbox.y1-l.bbox.y0;const rv=await w.recognize(scCut(gray,l.bbox,hb*.6,hb*.35,Math.max(1.5,44/Math.max(8,hb))));parts.push((rv.data.text||'').replace(/\s+/g,' ').trim())}
+    const v2=parts.join(' ').trim();if(v2)p.variant2=v2}}}
+ catch(e){}finally{await w.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''})}
+ return p}
+function scGrayCanvas(c){const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const g=o.getContext('2d');g.drawImage(c,0,0);const d=g.getImageData(0,0,o.width,o.height),A=d.data;
+ for(let i=0;i<A.length;i+=4){let y=.299*A[i]+.587*A[i+1]+.114*A[i+2];y=Math.max(0,Math.min(255,(y-128)*1.6+128));A[i]=A[i+1]=A[i+2]=y}g.putImageData(d,0,0);return o}
+/* Beide Lesungen kombinieren: Zuordnung mit beiden Varianten probieren, die bessere gewinnt */
+function scBest(p){const tries=[Object.assign({},p,{confirmed:!!(p.artnr&&p.artnr===p.artnr2)})];if(p.artnr2&&p.artnr2!==p.artnr)tries.push(Object.assign({},p,{artnr:p.artnr2,confirmed:true}));
+ if(p.variant2){for(const t of [...tries])tries.push(Object.assign({},t,{variant:p.variant2}),Object.assign({},t,{variant:(t.variant+' '+p.variant2)}))}
+ let best=null;for(const t of tries){const m=scMatch(t);const sc=(m.sure?100:0)+(m.row?10:0)+(m.base?5:0)+(m.row&&m.row[0]===t.artnr?1:0);if(!best||sc>best.sc)best={sc,p:t,m}}
+ if(best.p!==p)best.p.img=p.img;return best}
 async function scReadLabel(file,onStep){onStep&&onStep('Bild wird vorbereitet …');const cv=await scLoad(file);const color=cv.toDataURL('image/jpeg',.85);
  onStep&&onStep('Barcode …');const bc=await scBarcode(color);
  onStep&&onStep('Texterkennung lädt …');const w=await ocrWorker();onStep&&onStep('Etikett wird gelesen …');
  const crop=bc&&scCropLabel(cv,bc.pts);let p=null;
- if(crop){const r=await w.recognize(scGray(crop));p=scParse(r.data.text,bc.text);p.img=crop.toDataURL('image/jpeg',.8)}
- if(!p||!p.artnr){const r=await w.recognize(scGray(cv));const q=scParse(r.data.text,bc&&bc.text);q.img=color;if(!p||q.artnr)p=q}
+ if(crop){p=await scOcr(crop,bc.text);p.img=crop.toDataURL('image/jpeg',.8)}
+ if(!p||!p.artnr){const q=await scOcr(cv,bc&&bc.text);q.img=color;if(!p||q.artnr)p=q}
  return p}
 /* Ablauf: Foto aufnehmen → lesen → auf die Liste */
 function scPick(cb){const inp=h('input',{type:'file',accept:'image/*',capture:'environment',style:'display:none'});inp.addEventListener('change',()=>{const f=inp.files&&inp.files[0];inp.remove();if(f)cb(f)});document.body.append(inp);inp.click()}
 function scanLabel(onResult){scPick(async f=>{const st=h('div',{class:'sm mu'},'…');const ov=h('div',{class:'scbusy'},h('div',{class:'card',style:'max-width:320px;text-align:center'},h('div',{style:'font-size:30px'},'🔎'),h('b',{},'Etikett wird gelesen'),st));document.body.append(ov);
- try{const p=await scReadLabel(f,t=>{st.textContent=t});const m=scMatch(p);ov.remove();onResult(p,m)}
+ try{const {p,m}=scBest(await scReadLabel(f,t=>{st.textContent=t}));ov.remove();onResult(p,m)}
  catch(e){ov.remove();toast('Lesen ging nicht: '+(e&&e.message||e)+(navigator.onLine?'':' – beim ersten Mal braucht die Texterkennung Internet.'),7000)}})}
 /* Ergebnis → Grafenstein-Liste */
 function gfFromScan(p,m,quiet){const r=m.row||(m.base?Object.assign([...m.base],{2:''}):null);const x=gfAdd(r,1,{quiet,check:!m.sure,label:{artnr:p.artnr,name:p.name,variant:p.variant,barcode:p.barcode},hint:m.why,fallback:r?null:[p.name||('Art.-Nr. '+p.artnr),p.variant].filter(Boolean).join(' – ')});
@@ -4319,7 +4352,8 @@ function gfFromScan(p,m,quiet){const r=m.row||(m.base?Object.assign([...m.base],
   [h('button',{class:'btn',onclick:()=>{S.gf=(S.gf||[]).filter(y=>y.id!==x.id);save();document.getElementById('dlg').close();render();toast('Verworfen')}},'Verwerfen'),h('span',{class:'grow'}),
    h('button',{class:'btn',onclick:()=>{document.getElementById('dlg').close();render()}},m.sure?'Fertig':'Später prüfen'),
    h('button',{class:'btn pri',onclick:()=>{document.getElementById('dlg').close();render();scanLabel(gfFromScan)}},'📷 Nächstes Etikett')])}
-function gfResolve(x,row,barcode){x.artnr=row[0];x.var=row[2]==='Grundartikel'?'':row[2];x.groesse=x.var;x.artikel=row[1];x.check=false;x.hint='';
+function scLearnLabel(label,row){const k=scLabelKey(label);if(!k||!row)return;S.scanMap=(S.scanMap||[]).filter(e=>e.id!==k);S.scanMap.push({id:k,artnr:row[0],v:row[2]||''})}
+function gfResolve(x,row,barcode){if(x.label)scLearnLabel(x.label,row);x.artnr=row[0];x.var=row[2]==='Grundartikel'?'':row[2];x.groesse=x.var;x.artikel=row[1];x.check=false;x.hint='';
  const dup=(S.gf||[]).find(y=>y!==x&&y.status!=='mitgenommen'&&gfZiel(y)===gfZiel(x)&&gfVon(y)===gfVon(x)&&y.artnr===x.artnr&&(y.var||'')===(x.var||''));
  if(dup){dup.menge=(Number(dup.menge)||0)+(Number(x.menge)||1);S.gf=S.gf.filter(y=>y!==x)}
  if(barcode||(x.label&&x.label.barcode))scLearn(barcode||x.label.barcode,row,true);save();render()}
@@ -4348,17 +4382,18 @@ function scanLive(onScan,title){if(typeof ZXing==='undefined'||!navigator.mediaD
  const handle=async(text,pts)=>{if(stopped)return;const now=Date.now();const same=text===last.code;const gap=now-(last.seen||0);if(same)last.seen=now;if(busy)return;
   /* gleiches Etikett zählt erst wieder, wenn es kurz aus dem Bild war */ if(same&&gap<1500)return;busy=true;last={code:text,t:now,seen:now};
   st.textContent='Lese Etikett …';try{const cv=document.createElement('canvas');cv.width=video.videoWidth;cv.height=video.videoHeight;cv.getContext('2d').drawImage(video,0,0);
-   const w=await ocrWorker();const crop=scCropLabel(cv,pts);let p=null;
-   if(crop){const r=await w.recognize(scGray(crop));p=scParse(r.data.text,text)}
-   if(!p||!p.artnr){const r=await w.recognize(scGray(cv));const q=scParse(r.data.text,text);if(!p||q.artnr)p=q}
-   let m=scMatch(p);
-   if(!m.sure){/* nicht sicher → zweites Bild probieren */st.textContent='Nochmal lesen …';await new Promise(r=>setTimeout(r,250));const cv2=document.createElement('canvas');cv2.width=video.videoWidth;cv2.height=video.videoHeight;cv2.getContext('2d').drawImage(video,0,0);
-    const c2=scCropLabel(cv2,pts);const r2=await w.recognize(scGray(c2||cv2));const p2=scParse(r2.data.text,text);const m2=scMatch(p2);if(m2.sure||(!m.row&&m2.row)){p=p2;m=m2}}
+   const crop=scCropLabel(cv,pts);let p0=await scOcr(crop||cv,text);if(crop&&!p0.artnr)p0=await scOcr(cv,text);
+   let {p,m}=scBest(p0);
+   if(!m.sure){/* nicht sicher → zweites Bild lesen und beide Lesungen vergleichen */st.textContent='Nochmal lesen …';await new Promise(r=>setTimeout(r,200));const cv2=document.createElement('canvas');cv2.width=video.videoWidth;cv2.height=video.videoHeight;cv2.getContext('2d').drawImage(video,0,0);
+    const c2=scCropLabel(cv2,pts);const q=await scOcr(c2||cv2,text);
+    /* Stimmen: gleiche Art.-Nr. in beiden Lesungen ist sicherer; Variantentext beider Lesungen zusammen probieren */
+    const merged=Object.assign({},q,{variant2:[p0.variant2,q.variant2].filter(Boolean).join(' '),artnr:q.artnr||p0.artnr,artnr2:(p0.artnr===q.artnr?null:(q.artnr2||p0.artnr2||p0.artnr))});
+    const b2=scBest(q),b3=scBest(merged);for(const b of [b2,b3]){if(b.m.sure||(!m.row&&b.m.row)){p=b.p;m=b.m;break}}}
    const x=onScan(p,m,true);scBeep(m.sure);addLine(p,m,x);st.textContent=(m.sure?'✓ ':'⚠ ')+'Eingetragen – nächstes Etikett …'}
   catch(e){scBeep(false);st.textContent='Fehler: '+(e&&e.message||e)}
   finally{last.seen=Date.now();busy=false}};
  const manual=async()=>{if(busy)return;busy=true;st.textContent='Lese Etikett (ohne Barcode) …';try{const cv=document.createElement('canvas');cv.width=video.videoWidth;cv.height=video.videoHeight;cv.getContext('2d').drawImage(video,0,0);
-   const w=await ocrWorker();const r=await w.recognize(scGray(cv));const p=scParse(r.data.text,'');const m=scMatch(p);const x=onScan(p,m,true);scBeep(m.sure);addLine(p,m,x);st.textContent='Eingetragen – nächstes Etikett …'}catch(e){st.textContent='Fehler: '+(e&&e.message||e)}finally{busy=false}};
+   const {p,m}=scBest(await scOcr(cv,''));const x=onScan(p,m,true);scBeep(m.sure);addLine(p,m,x);st.textContent='Eingetragen – nächstes Etikett …'}catch(e){st.textContent='Fehler: '+(e&&e.message||e)}finally{busy=false}};
  const cnt=h('b',{},'0');
  const ov=h('div',{class:'scov'},h('div',{class:'scvid'},video,h('div',{class:'scframe'})),
   h('div',{class:'scbar'},h('button',{class:'btn',onclick:close},'✓ Fertig (',cnt,')'),h('span',{class:'grow'}),h('button',{class:'btn',title:'Etikett ohne Barcode',onclick:manual},'📸 Auslösen')),
@@ -4849,8 +4884,11 @@ async function phClientInit(){if(!IS_PHONE)return;
   PH_DEV=(IDB&&await idbGet('devId'))||'';PH_NAME=(IDB&&await idbGet('devName'))||'Handy';const lo=IDB&&await idbGet('phLastOk');if(lo)PHC.lastOk=new Date(lo)}catch(e){}
  if(!PH_DEV){PH_DEV='h'+shTok();if(IDB)try{await idbSet('devId',PH_DEV)}catch(e){}}
  const q=new URLSearchParams(location.search).get('pair');if(q&&!PH_CODE){await phSetCode(q,true)}
- phCount();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')phConnect()});
- window.addEventListener('online',()=>phConnect());
+ phCount();let hidAt=0;
+ /* Nach dem Zurückkommen (z. B. ins Shop-WLAN) ist die alte Verbindung oft tot → frisch verbinden */
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){hidAt=Date.now();return}if(Date.now()-hidAt>10000&&!PHC.busy)phDrop();phConnect()});
+ window.addEventListener('online',()=>{if(!PHC.busy)phDrop();setTimeout(()=>phConnect(),1500)});
+ window.addEventListener('pageshow',()=>{if(!PHC.busy)phDrop();phConnect()});
  setInterval(()=>{if(document.visibilityState==='visible'&&!PHC.busy)phConnect()},45000);
  phConnect()}
 async function phSaveBases(){if(IDB)try{await idbSet('phoneBases2',PBM)}catch(e){}}
@@ -4872,13 +4910,14 @@ async function phConnect(manual){if(!IS_PHONE||!PH_CODE)return;if(PHC.busy){PHC.
   for(let s=1;s<=PH_SLOTS;s++){const id=phPid(PH_CODE,s);let c=PHC.conns[id];
    if(!c||!c.open){c=await phTry(peer,id);if(!c){delete PHC.conns[id];phLog('Platz '+s+': keine Zentrale');continue}PHC.conns[id]=c;phWire(c,id);phLog('Platz '+s+': Zentrale gefunden')}
    try{const t0=Date.now();const r=await phSyncOne(c);if(r){ok++;names.push(r.by);conf+=r.conf||0;phLog('Platz '+s+': abgeglichen mit '+r.by+' ('+((Date.now()-t0)/1000).toFixed(1)+' s)'+(r.artComing?' – Artikel kommen …':''))}else phLog('Platz '+s+': kein Abgleich')}catch(e){errMsg=(e&&e.message)||String(e);phLog('Platz '+s+': Fehler – '+errMsg);try{c.close()}catch(x){}delete PHC.conns[id]}}
-  PHC.nPc=ok;
+  if(!ok&&!PHC.denied&&!PHC._retried){/* nichts gefunden → einmal mit ganz neuer Verbindung probieren */PHC._retried=true;phLog('Nochmal mit neuer Verbindung …');phDrop();PHC._retryNow=manual?2:1;return}
+  PHC._retried=false;PHC.nPc=ok;
   if(ok){PHC.lastOk=new Date();PHC.by=names.join(' + ');PHC.state='ok';PHC.err='';if(IDB)try{await idbSet('phLastOk',PHC.lastOk.toISOString())}catch(e){}
    if(manual)toast('Abgeglichen mit '+PHC.by);if(conf)toast('Achtung: '+conf+' Eintrag'+(conf>1?'e wurden':' wurde')+' am Handy und am PC gleichzeitig geändert – es gilt die Fassung vom PC.',9000)}
   else if(PHC.denied){PHC.state='error';PHC.err='Code passt nicht';toast('Der PC hat einen anderen Kopplungscode. Am PC unter Daten → 📱 Handy-App den Code ablesen und hier unter „Handy“ eintragen.',10000)}
   else{PHC.state=errMsg?'error':'nopc';PHC.err=errMsg;if(manual)toast(errMsg?'Abgleich ging nicht: '+errMsg:'Keine Zentrale am PC erreichbar (nicht offen oder ohne Internet). Deine Änderungen bleiben am Handy gespeichert.',7000)}}
  catch(e){phLog('Fehler: '+((e&&(e.type||e.message))||e));PHC.state='error';PHC.err=(e&&(e.type==='network'||e.type==='server-error'))?'keine Verbindung zur Vermittlung':(e&&e.message)||String(e&&e.type||e);phDrop();if(manual)toast('Abgleich ging nicht: '+PHC.err,6000)}
- finally{PHC.busy=false;phCount();softRender();renderChrome();if(PHC.again){PHC.again=false;setTimeout(()=>phConnect(),1200)}}}
+ finally{PHC.busy=false;if(PHC._retryNow){const mm=PHC._retryNow===2;PHC._retryNow=0;setTimeout(()=>phConnect(mm),300);return}phCount();softRender();renderChrome();if(PHC.again){PHC.again=false;setTimeout(()=>phConnect(),1200)}}}
 function phTry(peer,id){return new Promise(res=>{let done=false;const c=peer.connect(id,{reliable:true,serialization:'json'});
  const fin=v=>{if(done)return;done=true;peer.off('error',onErr);clearTimeout(t);if(!v)try{c.close()}catch(e){}res(v)};
  const onErr=e=>{if(e&&e.type==='peer-unavailable'&&String(e.message||'').includes(id))fin(null)};peer.on('error',onErr);
