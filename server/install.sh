@@ -105,7 +105,28 @@ elif command -v apache2ctl >/dev/null && systemctl is-active --quiet apache2; th
   fi
   apache2ctl configtest && systemctl reload apache2
 else
-  warn "Kein laufendes nginx/Apache gefunden. Der Dienst läuft auf 127.0.0.1:$PORT – er braucht noch eine HTTPS-Weiterleitung (melde dich, dann helfe ich)."; exit 1
+  say "Kein Webserver gefunden – Caddy installieren (kümmert sich automatisch um HTTPS)"
+  if ! command -v caddy >/dev/null; then
+    apt-get update -qq
+    apt-get install -y -qq caddy || { apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https curl gnupg;
+      curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg;
+      curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list;
+      apt-get update -qq && apt-get install -y -qq caddy; }
+  fi
+  if [ -f /etc/caddy/Caddyfile ] && grep -q "zentrale-sync" /etc/caddy/Caddyfile; then echo "Caddy schon eingerichtet."; else
+    [ -f /etc/caddy/Caddyfile ] && cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.vor-zentrale-sync.$(date +%Y%m%d%H%M%S)
+    if [ -f /etc/caddy/Caddyfile ] && grep -qE "^\s*$DOMAIN\s*\{" /etc/caddy/Caddyfile; then
+      sed -i "s#^\(\s*$DOMAIN\s*{\)#\1\n    reverse_proxy /zentrale-sync/* 127.0.0.1:$PORT#" /etc/caddy/Caddyfile
+    else
+      # Standard-Beispielseite von Caddy ersetzen, sonst anhängen
+      if [ -f /etc/caddy/Caddyfile ] && grep -qE "^:80\s*\{" /etc/caddy/Caddyfile && ! grep -qE "^[a-z0-9.-]+\.[a-z]+\s*\{" /etc/caddy/Caddyfile; then : > /etc/caddy/Caddyfile; fi
+      printf '\n%s {\n    reverse_proxy /zentrale-sync/* 127.0.0.1:%s\n    respond / "ok" 200\n}\n' "$DOMAIN" "$PORT" >> /etc/caddy/Caddyfile
+    fi
+  fi
+  if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; fi
+  caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || { warn "Caddy-Einstellung fehlerhaft:"; cat /etc/caddy/Caddyfile; exit 1; }
+  systemctl enable --now caddy >/dev/null; systemctl reload caddy || systemctl restart caddy
+  echo "Warte auf das HTTPS-Zertifikat (bis zu 1 Minute) …"; for i in $(seq 1 30); do curl -fsS "https://$DOMAIN/zentrale-sync/ping" >/dev/null 2>&1 && break; sleep 2; done
 fi
 
 say "Test von außen"
