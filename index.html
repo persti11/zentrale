@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261215150058';
+const APP_VER='20261215151012';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -4233,6 +4233,7 @@ async function ocrWorker(){if(OCRW)return OCRW;if(!OCRL)OCRL=(async()=>{if(typeo
 const scNorm=s=>String(s||'').toLowerCase().replace(/ß/g,'ss').replace(/,/g,'.');
 const scTok=s=>scNorm(s).split(/[\s;:/|·,()"“”'_-]+/).map(t=>t.replace(/^[.]+|[.]+$/g,'')).filter(Boolean);
 const eanKey=c=>{c=String(c||'').replace(/\D/g,'');return c.length>=8&&c.length<=14?c.padStart(14,'0'):''};
+function scEanLearned(code){const k=eanKey(code);if(!k)return null;const e=(S.eanMap||[]).find(x=>x.m&&eanKey(x.ean)===k);if(!e)return null;const r=(ART.rows||[]).find(x=>x[0]===e.artnr&&(x[2]||'')===(e.v||''));return r?{r,manual:e.m===1}:null}
 function scEanIndex(){const m=new Map();for(const r of ART.rows||[]){const k=eanKey(r[11]);if(k&&!m.has(k))m.set(k,r)}
  for(const e of S.eanMap||[]){if(!e.m)continue;const r=(ART.rows||[]).find(x=>x[0]===e.artnr&&(x[2]||'')===(e.v||''));if(r)m.set(eanKey(e.ean),r)}return m}
 /* Text vom Etikett auswerten */
@@ -4257,6 +4258,9 @@ function scMatch(p){const rows=ART.rows||[];const out={row:null,base:null,sure:f
  const lk=scLabelKey(p);const learned=lk&&(S.scanMap||[]).find(e=>e.id===lk);
  if(learned){const r=rows.find(x=>x[0]===learned.artnr&&(x[2]||'')===(learned.v||''));if(r){out.row=r;out.sure=true;out.why='';out.cands=rows.filter(x=>x[0]===r[0]&&x[2]!=='Grundartikel');return out}}
  let vt=[...new Set(scTok(p.variant).filter(t=>(t.length<=8||/\d/.test(t))&&/[a-z0-9]/.test(t)&&(t.length>1||/^[sml]$/.test(t))))];const nt=new Set(scNameTok(p.name));
+ const lr=p.barcode?scEanLearned(p.barcode):null;
+ /* Barcode schon einmal sicher zugeordnet: passt die gelesene Art.-Nr. dazu (oder wurde keine gelesen und es war von Hand bestätigt) → sicher */
+ if(lr&&(lr.r[0]===p.artnr||lr.r[0]===p.artnr2||(!p.artnr&&lr.manual))){out.row=lr.r;out.sure=true;out.why='';out.cands=rows.filter(x=>x[0]===lr.r[0]&&x[2]!=='Grundartikel');return out}
  const byEan=p.barcode?scEanIndex().get(eanKey(p.barcode)):null;
  const near1=(a,b)=>a.length===b.length&&a.length>=2&&[...a].filter((c,i)=>c!==b[i]).length===1;
  /* Zahlen/Größen mit einem falsch gelesenen Zeichen (z. B. „1m“ statt „11“) zählen halb */
@@ -4288,7 +4292,10 @@ function scMatch(p){const rows=ART.rows||[];const out={row:null,base:null,sure:f
  else if(!out.sure)out.why='Variante vom Etikett („'+(p.variant||'–')+'“) nicht genau gefunden – bitte prüfen';
  if(byEan&&byEan!==best.r&&exact)out.why=(out.why?out.why+' · ':'')+'Barcode gehört in Sage zu einem anderen Artikel';
  return out}
-function scLearn(barcode,row,manual){if(!manual)return;const k=eanKey(barcode);if(!k||!row)return;S.eanMap=(S.eanMap||[]).filter(e=>eanKey(e.ean)!==k);S.eanMap.push({id:'ean'+k,ean:k,artnr:row[0],v:row[2]||'',m:1})}
+function scLearn(barcode,row,manual){const k=eanKey(barcode);if(!k||!row)return;const old=(S.eanMap||[]).find(e=>eanKey(e.ean)===k);
+ /* automatisch gelernt (m:2) überschreibt nie eine Bestätigung von Hand (m:1) */
+ if(!manual&&old&&old.m===1)return;if(!manual&&old&&old.m===2&&(old.artnr!==row[0]||(old.v||'')!==(row[2]||''))){S.eanMap=S.eanMap.filter(e=>e!==old);return}
+ S.eanMap=(S.eanMap||[]).filter(e=>eanKey(e.ean)!==k);S.eanMap.push({id:'ean'+k,ean:k,artnr:row[0],v:row[2]||'',m:manual?1:2})}
 /* Bild vorbereiten: verkleinern; Barcode suchen; wenn gefunden, das Etikett rund um den Barcode gerade ausschneiden (viel bessere Texterkennung) */
 async function scLoad(file){const img=await createImageBitmap(file);const sc=Math.min(1,2000/Math.max(img.width,img.height));const W=Math.round(img.width*sc),H=Math.round(img.height*sc);
  const cv=document.createElement('canvas');cv.width=W;cv.height=H;cv.getContext('2d').drawImage(img,0,0,W,H);return cv}
@@ -4326,7 +4333,9 @@ function scGrayCanvas(c){const o=document.createElement('canvas');o.width=c.widt
 function scBest(p){const tries=[Object.assign({},p,{confirmed:!!(p.artnr&&p.artnr===p.artnr2)})];if(p.artnr2&&p.artnr2!==p.artnr)tries.push(Object.assign({},p,{artnr:p.artnr2,confirmed:true}));
  if(p.variant2){for(const t of [...tries])tries.push(Object.assign({},t,{variant:p.variant2}),Object.assign({},t,{variant:(t.variant+' '+p.variant2)}))}
  let best=null;for(const t of tries){const m=scMatch(t);const sc=(m.sure?100:0)+(m.row?10:0)+(m.base?5:0)+(m.row&&m.row[0]===t.artnr?1:0);if(!best||sc>best.sc)best={sc,p:t,m}}
- if(best.p!==p)best.p.img=p.img;return best}
+ if(best.p!==p)best.p.img=p.img;
+ if(best.m.sure&&best.m.row&&p.barcode&&p.artnr&&p.artnr===p.artnr2&&best.m.row[0]===p.artnr&&!best.m.why)scLearn(p.barcode,best.m.row,false);
+ return best}
 async function scReadLabel(file,onStep){onStep&&onStep('Bild wird vorbereitet …');const cv=await scLoad(file);const color=cv.toDataURL('image/jpeg',.85);
  onStep&&onStep('Barcode …');const bc=await scBarcode(color);
  onStep&&onStep('Texterkennung lädt …');const w=await ocrWorker();onStep&&onStep('Etikett wird gelesen …');
@@ -4385,7 +4394,7 @@ function scanLive(onScan,title,opt){opt=opt||{};const resolveFn=opt.resolve||gfR
   st.textContent='Lese Etikett …';try{const cv=document.createElement('canvas');cv.width=video.videoWidth;cv.height=video.videoHeight;cv.getContext('2d').drawImage(video,0,0);
    const crop=scCropLabel(cv,pts);let p0=await scOcr(crop||cv,text);if(crop&&!p0.artnr)p0=await scOcr(cv,text);
    let {p,m}=scBest(p0);
-   if(!m.sure){/* nicht sicher → zweites Bild lesen und beide Lesungen vergleichen */st.textContent='Nochmal lesen …';await new Promise(r=>setTimeout(r,200));const cv2=document.createElement('canvas');cv2.width=video.videoWidth;cv2.height=video.videoHeight;cv2.getContext('2d').drawImage(video,0,0);
+   if(!m.sure||(p0.artnr2&&p0.artnr!==p0.artnr2&&!scEanLearned(text))){/* nicht sicher oder Art.-Nr. zweimal verschieden gelesen → zweites Bild lesen und vergleichen */st.textContent='Nochmal lesen …';await new Promise(r=>setTimeout(r,200));const cv2=document.createElement('canvas');cv2.width=video.videoWidth;cv2.height=video.videoHeight;cv2.getContext('2d').drawImage(video,0,0);
     const c2=scCropLabel(cv2,pts);const q=await scOcr(c2||cv2,text);
     /* Stimmen: gleiche Art.-Nr. in beiden Lesungen ist sicherer; Variantentext beider Lesungen zusammen probieren */
     const merged=Object.assign({},q,{variant2:[p0.variant2,q.variant2].filter(Boolean).join(' '),artnr:q.artnr||p0.artnr,artnr2:(p0.artnr===q.artnr?null:(q.artnr2||p0.artnr2||p0.artnr))});
