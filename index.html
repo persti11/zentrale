@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261215171343';
+const APP_VER='20261215173632';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -4430,7 +4430,7 @@ function sbScan(){const B=sbBoxes();const go=()=>scanLive((p,m)=>sbFromScan(p,m)
  openDlg('In welche Box scannen?',h('div',{class:'phmore',style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},...B.map(b=>h('button',{class:'btn',style:'min-height:52px',onclick:()=>{SBF.box=b.id;document.getElementById('dlg').close();render();go()}},b.name))),[])}
 
 /* ================= Gutscheine (ausstellen, einlösen, Restbetrag) ================= */
-let GSF={st:'open',q:''};
+let GSF={st:'open',q:'',sort:'dat'};
 const gsRest=x=>x.storno?0:Math.max(0,r2(Number(x.rest??x.betrag)||0));
 const gsStatus=x=>x.storno?'storno':(x.betrag==null&&x.rest==null)?'offen':gsRest(x)<=0?'ein':(x.betrag!=null&&gsRest(x)<Number(x.betrag))?'teil':'offen';
 const gsNext=()=>(S.gs||[]).reduce((m,x)=>Math.max(m,Math.floor(Number(x.nr))||0),Number(S.settings.gsStart)||0)+1;
@@ -4487,7 +4487,7 @@ function viewGS(){const all=S.gs||[];const cnt={};all.forEach(x=>{if(x.nr!=='')c
  const isOpen=x=>{const s=gsStatus(x);return s==='offen'||s==='teil'};
  const run=()=>{const t=GSF.q.toLowerCase().trim();const tn=/^\d+$/.test(t)?Number(t):null;
   cur=all.filter(x=>(GSF.st==='all'||(GSF.st==='chk'?x.check:GSF.st==='open'?isOpen(x):!isOpen(x)))&&(!t||(tn!==null&&Number(x.nr)===tn)||[x.nr,fmtIn(x.betrag),x.notiz,fd(x.gekauft)].join(' ').toLowerCase().includes(t)))
-   .sort((a,b)=>(tn!==null?(Number(b.nr)===tn)-(Number(a.nr)===tn):0)||(Number(b.nr)||0)-(Number(a.nr)||0)||(b.created||0)-(a.created||0));
+   .sort((a,b)=>(tn!==null?(Number(b.nr)===tn)-(Number(a.nr)===tn):0)||(GSF.sort==='dat'?(!a.gekauft)-(!b.gekauft)||String(b.gekauft||'').localeCompare(String(a.gekauft||'')):0)||(Number(b.nr)||0)-(Number(a.nr)||0)||(b.created||0)-(a.created||0));
   const sum=cur.reduce((s,x)=>s+gsRest(x),0);
   box.replaceChildren(h('div',{class:'mu',style:'margin-bottom:8px'},cur.length+' Gutscheine'+(GSF.st!=='done'?' · offenes Guthaben '+fe(sum):'')),
    cur.length?h('div',{class:'tw'},h('table',{class:'t'},h('thead',{},h('tr',{},h('th',{},'Nr.'),h('th',{},'Gekauft am'),h('th',{},'Betrag'),h('th',{},'Guthaben'),h('th',{},'Status'),h('th',{},'Notiz'),h('th',{},''))),
@@ -4510,7 +4510,7 @@ function viewGS(){const all=S.gs||[];const cnt={};all.forEach(x=>{if(x.nr!=='')c
    h('button',{class:'btn pri',onclick:()=>gsDialog(null)},'＋ Gutschein ausstellen'),
    all.length?h('button',{class:'btn',onclick:()=>gsCopy(cur)},'📋 Für Excel kopieren'):null,
    h('button',{class:'btn',onclick:()=>fi.click()},'Excel-Liste übernehmen'),fi),
-  h('div',{class:'row',style:'margin-bottom:12px'},h('div',{class:'seg'},seg('open','Offen ('+open.length+')'),seg('done','Eingelöst'),seg('all','Alle'),chk?seg('chk','⚠ Prüfen ('+chk+')'):null),h('div',{style:'flex:1;min-width:200px'},q)),
+  h('div',{class:'row',style:'margin-bottom:12px'},h('div',{class:'seg'},seg('open','Offen ('+open.length+')'),seg('done','Eingelöst'),seg('all','Alle'),chk?seg('chk','⚠ Prüfen ('+chk+')'):null),h('div',{class:'seg',title:'Reihenfolge'},h('button',{class:GSF.sort==='dat'?'on':'',onclick:()=>{GSF.sort='dat';render()}},'Nach Datum'),h('button',{class:GSF.sort==='nr'?'on':'',onclick:()=>{GSF.sort='nr';render()}},'Nach Nummer')),h('div',{style:'flex:1;min-width:200px'},q)),
   box,
   h('div',{class:'sm mu',style:'margin-top:8px'},'Beim Einlösen die Nummer suchen und „Einlösen“ antippen. Wird nur ein Teil verbraucht, bleibt der Rest als Guthaben offen. Nächste freie Nummer: '+gsNext()+'.'))}
 
