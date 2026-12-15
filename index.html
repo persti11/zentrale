@@ -3011,7 +3011,7 @@ const DEFAULT_DISC=()=>({groups:['NHA/KAC','HCF','Stammkunde','Mitarbeiter'],
   'HCF':{'Schutz':[30,30],'Schläger':[35,35],'Skates':[0,0]},
   'Stammkunde':{'Schutz':[0,0],'Schläger':[0,30],'Skates':[0,30]},
   'Mitarbeiter':{'Schutz':[40,40],'Schläger':[40,40],'Skates':[40,40]}}});
-const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],scanMap:[],
+const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],scanMap:[],gs:[],
  staff:[{k:'m1',n:'Mitarbeiter 1'},{k:'m2',n:'Mitarbeiter 2'}],discounts:DEFAULT_DISC(),
  settings:{remindDays:7,maxRabatt:40,
   msgDa:'Hallo {vorname},\ndeine Bestellung ist bei uns eingetroffen: {artikel}.\n{betrag}\nDu kannst sie zu unseren Öffnungszeiten im Shop abholen.\n\nLiebe Grüße\nBuddy\'s Hockey',
@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261215151012';
+const APP_VER='20261215171343';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -3706,7 +3706,7 @@ function softRender(){const d=document.getElementById('dlg');const a=document.ac
    Änderungen werden pro Eintrag (Bestellung, Kunde, Aufgabe …) zusammengeführt – nichts wird stillschweigend überschrieben. */
 const SH_FILE='zentrale-daten.json',SH_ART='zentrale-artikel.json',SH_ARTI='zentrale-artikel-info.json';
 const SH_LOCAL=['lastBackup','lastAutoBackup','lastAutoFile','sageAuto'];   // je PC eigen
-const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap','scanMap'];                   // pro Eintrag zusammenführen
+const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap','scanMap','gs'];                   // pro Eintrag zusammenführen
 let SHDIR=null,shState='',shErr='',shBase=null,shBusy=false,shAgain=false,shT=null,shLastOk=null,shLastBy='',shLastAt='',shFileMod=0,shArtSeen='',shConfLast=0;
 let PCNAME='';let SHW=[];let LITE=false;let shArtLast=0;let shPollLast=0;
 const liteHidden=()=>LITE&&document.visibilityState!=='visible';
@@ -4429,6 +4429,91 @@ function sbScan(){const B=sbBoxes();const go=()=>scanLive((p,m)=>sbFromScan(p,m)
  if(!B.length){toast('Bitte zuerst eine Box anlegen.');return}
  openDlg('In welche Box scannen?',h('div',{class:'phmore',style:'display:grid;grid-template-columns:1fr 1fr;gap:8px'},...B.map(b=>h('button',{class:'btn',style:'min-height:52px',onclick:()=>{SBF.box=b.id;document.getElementById('dlg').close();render();go()}},b.name))),[])}
 
+/* ================= Gutscheine (ausstellen, einlösen, Restbetrag) ================= */
+let GSF={st:'open',q:''};
+const gsRest=x=>x.storno?0:Math.max(0,r2(Number(x.rest??x.betrag)||0));
+const gsStatus=x=>x.storno?'storno':(x.betrag==null&&x.rest==null)?'offen':gsRest(x)<=0?'ein':(x.betrag!=null&&gsRest(x)<Number(x.betrag))?'teil':'offen';
+const gsNext=()=>(S.gs||[]).reduce((m,x)=>Math.max(m,Math.floor(Number(x.nr))||0),Number(S.settings.gsStart)||0)+1;
+const gsBy=()=>(typeof PCNAME!=='undefined'&&PCNAME)||(IS_PHONE?(typeof PH_NAME!=='undefined'?PH_NAME:'Handy'):'');
+const gsClose=()=>document.getElementById('dlg').close();
+const gsFld=(l,el)=>h('label',{class:'fld'},h('span',{class:'sm mu'},l),el);
+function gsDialog(x){const isNew=!x;x=x?Object.assign({},x):{id:uid('gs'),nr:gsNext(),gekauft:todayISO(),betrag:null,rest:null,notiz:'',created:Date.now(),by:gsBy()};
+ const nr=h('input',{type:'number',inputmode:'numeric',value:x.nr??'',style:'width:100%'}),dat=h('input',{type:'date',value:x.gekauft||'',style:'width:100%'}),
+  bet=h('input',{type:'text',inputmode:'decimal',value:fmtIn(x.betrag),placeholder:'z. B. 50',style:'width:100%;font-weight:700'}),
+  rest=h('input',{type:'text',inputmode:'decimal',value:fmtIn(x.rest),style:'width:100%'}),
+  ein=h('input',{type:'date',value:x.einAm||'',style:'width:100%'}),
+  noz=h('input',{type:'text',value:x.notiz||'',placeholder:'z. B. Name, Sponsoring, Umtausch …',style:'width:100%'}),
+  sto=h('input',{type:'checkbox',checked:!!x.storno,style:'width:20px;height:20px'});
+ const quick=h('div',{class:'row',style:'gap:6px;flex-wrap:wrap;margin-top:6px'},...[20,25,30,50,100,200].map(v=>h('button',{class:'btn sm',type:'button',onclick:()=>{bet.value=String(v)}},v+' €')));
+ openDlg(isNew?'Gutschein ausstellen':'Gutschein Nr. '+(x.nr||'–')+' bearbeiten',h('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:10px'},
+   gsFld('Gutschein-Nr.',nr),gsFld('Gekauft am',dat),
+   h('div',{style:'grid-column:1/-1'},gsFld('Betrag €',bet),quick),
+   h('div',{style:'grid-column:1/-1'},gsFld('Notiz',noz)),
+   isNew?null:gsFld('Restbetrag €',rest),isNew?null:gsFld('Eingelöst am',ein),
+   isNew?null:h('label',{class:'row',style:'grid-column:1/-1;gap:8px;cursor:pointer'},sto,h('span',{},'Storniert / ungültig (zählt nicht mehr als offen)')),
+   !isNew&&x.log&&x.log.length?h('div',{class:'sm mu',style:'grid-column:1/-1'},'Einlösungen: '+x.log.map(l=>fd(l.d)+' '+fe(l.b)+(l.n?' ('+l.n+')':'')).join(' · ')):null),
+  [isNew?null:h('button',{class:'btn',onclick:()=>{if(!confirm('Gutschein Nr. '+(x.nr||'–')+' ganz löschen?'))return;S.gs=(S.gs||[]).filter(y=>y.id!==x.id);save();gsClose();render()}},'Löschen'),h('span',{class:'grow'}),
+   h('button',{class:'btn',onclick:gsClose},'Abbrechen'),
+   h('button',{class:'btn pri',onclick:()=>{const b=num(bet.value);if(!(b>0)){toast('Bitte den Betrag eintragen.');bet.focus();return}
+    const n=nr.value.trim()===''?'':Math.floor(Number(nr.value));
+    if(n!==''&&(S.gs||[]).some(y=>y.id!==x.id&&Number(y.nr)===n)&&!confirm('Die Nummer '+n+' gibt es schon. Trotzdem speichern?'))return;
+    const old=x.betrag;x.nr=n;x.gekauft=dat.value||todayISO();x.betrag=r2(b);x.notiz=noz.value.trim();
+    if(isNew)x.rest=x.betrag;else{const r=num(rest.value);x.rest=r==null?(old===x.rest?x.betrag:x.rest):Math.max(0,r2(r));x.einAm=ein.value||'';x.storno=sto.checked;x.check=false;x.hint=''}
+    S.gs=S.gs||[];const i=S.gs.findIndex(y=>y.id===x.id);if(i>=0)S.gs[i]=x;else S.gs.push(x);save();gsClose();render();toast(isNew?'Gutschein Nr. '+(x.nr||'–')+' über '+fe(x.betrag)+' ausgestellt':'Gespeichert')}},isNew?'Ausstellen':'Speichern')].filter(Boolean));
+ if(isNew)setTimeout(()=>bet.focus(),50)}
+function gsRedeem(x){const r0=gsRest(x);
+ const bet=h('input',{type:'text',inputmode:'decimal',value:fmtIn(r0),style:'width:100%;font-weight:700;font-size:18px',onfocus:e=>e.target.select()}),dat=h('input',{type:'date',value:todayISO(),style:'width:100%'}),
+  noz=h('input',{type:'text',placeholder:'optional, z. B. Rechnungsnummer',style:'width:100%'}),info=h('div',{class:'sm',style:'grid-column:1/-1'});
+ const upd=()=>{const b=num(bet.value);const r=b==null?r0:r2(r0-b);info.replaceChildren(b==null?'':b>r0+0.001?h('span',{class:'warn'},'Das ist mehr, als am Gutschein drauf ist ('+fe(r0)+').'):r>0?h('b',{},'Restbetrag danach: '+fe(r)+' – der Gutschein bleibt offen.'):h('span',{class:'pos'},'✓ Gutschein ist danach ganz eingelöst.'))};
+ bet.addEventListener('input',upd);upd();
+ openDlg('Gutschein Nr. '+(x.nr||'–')+' einlösen',h('div',{style:'display:grid;grid-template-columns:1fr 1fr;gap:10px'},
+   h('div',{class:'mu',style:'grid-column:1/-1'},'Guthaben: ',h('b',{},fe(r0)),x.betrag!=null&&r0<x.betrag?' (von '+fe(x.betrag)+')':'',x.notiz?' · '+x.notiz:''),
+   gsFld('Eingelöster Betrag €',bet),gsFld('Datum',dat),h('div',{style:'grid-column:1/-1'},gsFld('Notiz',noz)),info),
+  [h('span',{class:'grow'}),h('button',{class:'btn',onclick:gsClose},'Abbrechen'),
+   h('button',{class:'btn pri',onclick:()=>{const b=num(bet.value);if(!(b>0)){toast('Bitte den Betrag eintragen.');return}if(b>r0+0.001){toast('Mehr als das Guthaben ('+fe(r0)+') geht nicht.');return}
+    const y=(S.gs||[]).find(z=>z.id===x.id);if(!y)return;y.rest=Math.max(0,r2(r0-b));y.einAm=dat.value||todayISO();y.log=(y.log||[]).concat({d:y.einAm,b:r2(b),n:noz.value.trim(),by:gsBy()});
+    save();gsClose();render();toast(y.rest>0?'Eingelöst – Rest '+fe(y.rest):'Gutschein Nr. '+(y.nr||'–')+' ganz eingelöst')}},'Einlösen')]);
+ setTimeout(()=>bet.focus(),50)}
+function gsImport(file){const rd=new FileReader();rd.onload=()=>{let d;try{d=JSON.parse(rd.result)}catch(e){toast('Die Datei ließ sich nicht lesen.',5000);return}
+  const L=Array.isArray(d)?d:(d&&d.gutscheine);if(!Array.isArray(L)){toast('Das ist keine Gutschein-Liste.',5000);return}
+  S.gs=S.gs||[];let n=0,skip=0;const key=y=>y.nr!==''&&y.nr!=null?'n'+Number(y.nr):'x'+[y.gekauft,y.betrag,y.notiz].join('|');const have=new Set(S.gs.map(key));
+  L.forEach(y=>{if(!y||typeof y!=='object')return;const k=key(y);if(have.has(k)){skip++;return}have.add(k);
+   S.gs.push({id:uid('gs'),nr:y.nr===''||y.nr==null?'':Math.floor(Number(y.nr)),gekauft:String(y.gekauft||'').slice(0,10),betrag:num(y.betrag),rest:num(y.rest),einAm:String(y.einAm||'').slice(0,10),notiz:String(y.notiz||''),storno:!!y.storno,check:!!y.check,hint:String(y.hint||''),created:Date.now()+n,by:'Excel'});n++});
+  save();render();toast(n+' Gutscheine übernommen'+(skip?' · '+skip+' waren schon da':''),6000)};rd.readAsText(file)}
+function gsCopy(L){const t=['Nr.\tGekauft am\tBetrag\tRest\tStatus\tEingelöst am\tNotiz'].concat(L.map(x=>[x.nr,fd(x.gekauft),fmtIn(x.betrag),fmtIn(gsRest(x)),{offen:'offen',teil:'teilweise eingelöst',ein:'eingelöst',storno:'storniert'}[gsStatus(x)],fd(x.einAm),x.notiz||''].join('\t'))).join('\n');
+ copyText(t,L.length+' Gutscheine kopiert – in Excel einfügen')}
+function viewGS(){const all=S.gs||[];const cnt={};all.forEach(x=>{if(x.nr!=='')cnt[x.nr]=(cnt[x.nr]||0)+1});
+ const q=h('input',{type:'search',placeholder:'Nummer, Betrag oder Notiz suchen …',value:GSF.q,style:'width:100%'});const box=h('div',{});let cur=[];
+ const isOpen=x=>{const s=gsStatus(x);return s==='offen'||s==='teil'};
+ const run=()=>{const t=GSF.q.toLowerCase().trim();const tn=/^\d+$/.test(t)?Number(t):null;
+  cur=all.filter(x=>(GSF.st==='all'||(GSF.st==='chk'?x.check:GSF.st==='open'?isOpen(x):!isOpen(x)))&&(!t||(tn!==null&&Number(x.nr)===tn)||[x.nr,fmtIn(x.betrag),x.notiz,fd(x.gekauft)].join(' ').toLowerCase().includes(t)))
+   .sort((a,b)=>(tn!==null?(Number(b.nr)===tn)-(Number(a.nr)===tn):0)||(Number(b.nr)||0)-(Number(a.nr)||0)||(b.created||0)-(a.created||0));
+  const sum=cur.reduce((s,x)=>s+gsRest(x),0);
+  box.replaceChildren(h('div',{class:'mu',style:'margin-bottom:8px'},cur.length+' Gutscheine'+(GSF.st!=='done'?' · offenes Guthaben '+fe(sum):'')),
+   cur.length?h('div',{class:'tw'},h('table',{class:'t'},h('thead',{},h('tr',{},h('th',{},'Nr.'),h('th',{},'Gekauft am'),h('th',{},'Betrag'),h('th',{},'Guthaben'),h('th',{},'Status'),h('th',{},'Notiz'),h('th',{},''))),
+    h('tbody',{},cur.slice(0,400).map(x=>{const s=gsStatus(x),r=gsRest(x);
+     return h('tr',{class:s==='ein'||s==='storno'?'closed':''},
+      h('td',{},h('b',{style:'font-size:16px'},x.nr===''||x.nr==null?'–':String(x.nr)),cnt[x.nr]>1?h('div',{class:'sm warn'},'⚠ Nummer doppelt'):null),
+      h('td',{},fd(x.gekauft)||h('span',{class:'mu'},'–')),h('td',{},x.betrag==null?h('span',{class:'mu'},'?'):fe(x.betrag)),
+      h('td',{},s==='ein'||s==='storno'?h('span',{class:'mu'},fe(0)):x.betrag==null&&x.rest==null?h('span',{class:'mu'},'?'):h('b',{},fe(r))),
+      h('td',{},s==='offen'?h('span',{class:'pill red'},'offen'):s==='teil'?h('span',{class:'pill',style:'background:#fff3cd;color:#6b5200'},'Rest offen'):s==='ein'?h('span',{class:'pill green'},'✓ eingelöst'+(x.einAm?' '+fd(x.einAm):'')):h('span',{class:'pill'},'storniert'),
+       s==='teil'&&x.einAm?h('div',{class:'sm mu'},'zuletzt '+fd(x.einAm)):null),
+      h('td',{class:'sm'},x.check?h('button',{class:'btn sm',style:'background:#fff3cd;border-color:#e0b100;color:#6b5200;margin-bottom:4px;display:block',onclick:()=>gsDialog(x)},'⚠ nachkontrollieren'):null,x.notiz||'',x.check&&x.hint?h('div',{class:'sm warn'},x.hint):null),
+      h('td',{},isOpen(x)?h('button',{class:'btn sm pri',onclick:()=>gsRedeem(x)},'Einlösen'):null,h('button',{class:'icon',title:'Bearbeiten',onclick:()=>gsDialog(x)},'✎')))})))):
+   h('div',{class:'card empty'},all.length?'Nichts gefunden.':'Noch keine Gutscheine. Mit „＋ Gutschein ausstellen“ beginnen oder die bisherige Excel-Liste übernehmen.'),
+   cur.length>400?h('div',{class:'sm mu',style:'margin-top:6px'},'Es werden die ersten 400 gezeigt – bitte die Suche verwenden.'):null)};
+ q.addEventListener('input',debounce(()=>{GSF.q=q.value;run()},150));run();
+ const open=all.filter(isOpen),chk=all.filter(x=>x.check).length;const seg=(v,t)=>h('button',{class:GSF.st===v?'on':'',onclick:()=>{GSF.st=v;render()}},t);
+ const fi=h('input',{type:'file',accept:'.json,application/json',style:'display:none',onchange:e=>{const f=e.target.files[0];if(f)gsImport(f);e.target.value=''}});
+ return h('div',{},
+  h('div',{class:'row',style:'margin-bottom:12px'},h('h2',{style:'margin:0'},'Gutscheine'),h('span',{class:'pill red'},open.length+' offen · '+fe(open.reduce((s,x)=>s+gsRest(x),0))),h('span',{class:'grow'}),
+   h('button',{class:'btn pri',onclick:()=>gsDialog(null)},'＋ Gutschein ausstellen'),
+   all.length?h('button',{class:'btn',onclick:()=>gsCopy(cur)},'📋 Für Excel kopieren'):null,
+   h('button',{class:'btn',onclick:()=>fi.click()},'Excel-Liste übernehmen'),fi),
+  h('div',{class:'row',style:'margin-bottom:12px'},h('div',{class:'seg'},seg('open','Offen ('+open.length+')'),seg('done','Eingelöst'),seg('all','Alle'),chk?seg('chk','⚠ Prüfen ('+chk+')'):null),h('div',{style:'flex:1;min-width:200px'},q)),
+  box,
+  h('div',{class:'sm mu',style:'margin-top:8px'},'Beim Einlösen die Nummer suchen und „Einlösen“ antippen. Wird nur ein Teil verbraucht, bleibt der Rest als Guthaben offen. Nächste freie Nummer: '+gsNext()+'.'))}
+
 function viewRK(){const all=S.rk||[];
  const q=h('input',{type:'search',placeholder:'Suchen: Kunde, Telefon, Artikel, Fehler, Claim-Nr. …',value:RKF.q,style:'width:100%'});q.id='rkq';
  const supSel=h('select',{onchange:e=>{RKF.sup=e.target.value;run()}},h('option',{value:''},'Alle Lieferanten'),SUPPLIERS.map(s=>h('option',{value:s,selected:RKF.sup===s},s+' ('+all.filter(r=>r.lieferant===s&&RK_OPEN.includes(r.status)).length+' offen)')));
@@ -4816,7 +4901,7 @@ function viewData(){
 
 /* ================= Navigation & Start ================= */
 let VIEW='start';
-const TABS=[['start','Start'],['orders','Bestellungen'],['new','＋ Neue Bestellung'],['lager','Lagerbestellungen'],['art','Artikel'],['cust','Kunden'],['tasks','Aufgaben'],['infos','Infos für den Chef'],['ad','Außendienst'],['sb','Stickboxen'],['rk','Reklamationen'],['gf','Umlagerung'],['data',IS_PHONE?'📱 Handy':'Daten']];
+const TABS=[['start','Start'],['orders','Bestellungen'],['new','＋ Neue Bestellung'],['lager','Lagerbestellungen'],['art','Artikel'],['cust','Kunden'],['tasks','Aufgaben'],['infos','Infos für den Chef'],['ad','Außendienst'],['sb','Stickboxen'],['rk','Reklamationen'],['gf','Umlagerung'],['gs','Gutscheine'],['data',IS_PHONE?'📱 Handy':'Daten']];
 function renderChrome(){const tabs=document.getElementById('tabs');const k=kpi();const lk=lagerKpi();const ur=S.infos.filter(i=>!i.read).length;const to=S.tasks.filter(t=>!t.done&&t.due&&t.due<todayISO()).length;
  tabs.replaceChildren(...TABS.map(([v,n])=>h('button',{class:VIEW===v?'on':'',onclick:()=>{VIEW=v;editing=null;render();window.scrollTo(0,0)}},n,
   v==='orders'&&k.an?h('span',{class:'cnt',title:'Kunden anrufen'},String(k.an)):null,v==='art'&&k.nn?h('span',{class:'cnt',title:'Nachbestellen'},String(k.nn)):null,v==='infos'&&ur?h('span',{class:'cnt'},String(ur)):null,v==='tasks'&&to?h('span',{class:'cnt'},String(to)):null,v==='new'&&DRAFT&&DRAFT.lines.length?h('span',{class:'cnt'},String(DRAFT.lines.length)):null,v==='rk'&&rkOpenN()?h('span',{class:'cnt',title:'Noch nicht eingeschickt'},String(rkOpenN())):null,v==='lager'&&lk.neu?h('span',{class:'cnt',title:'Neu eingetroffen'},String(lk.neu)):null,v==='gf'&&gfOpenN()?h('span',{class:'cnt',title:'Offene Umlagerungen'},String(gfOpenN())):null)));if(IS_PHONE)phTabs();
@@ -4829,7 +4914,7 @@ function renderChrome(){const tabs=document.getElementById('tabs');const k=kpi()
   IDB?'':h('span',{class:'warn'},'⚠ Speicher nicht verfügbar')].filter(Boolean))}
 function render(){renderChrome();
  const app=document.getElementById('app');const y=window.scrollY;
- const fn={start:viewStart,orders:viewOrders,new:viewNew,lager:viewLager,art:viewArt,cust:viewCust,tasks:viewTasks,infos:viewInfos,ad:viewAD,sb:viewSB,rk:viewRK,gf:viewGF,data:viewData}[VIEW]||viewStart;
+ const fn={start:viewStart,orders:viewOrders,new:viewNew,lager:viewLager,art:viewArt,cust:viewCust,tasks:viewTasks,infos:viewInfos,ad:viewAD,sb:viewSB,rk:viewRK,gf:viewGF,gs:viewGS,data:viewData}[VIEW]||viewStart;
  app.replaceChildren(fn());window.scrollTo(0,y)}
 /* ================= Handy-App: Abgleich Handy ↔ PC (direkt, verschlüsselt, ohne Online-Speicher) =================
    PC  = „Gastgeber“: wartet unter einer geheimen Kennung (aus dem Kopplungscode) auf Handys.
