@@ -1,6 +1,6 @@
 /* Shop-Zentrale Handy-App: offline verfügbar. Erst aus dem Speicher laden (schnell, auch ohne Netz),
    im Hintergrund immer frisch vom Server holen (ohne Browser-Zwischenspeicher). */
-const C='zentrale-v3';
+const C='zentrale-v4';
 const FILES=['./','./index.html','./manifest.webmanifest','./icon-180.png','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>Promise.all(FILES.map(f=>fetch(new Request(f,{cache:'reload'})).then(r=>{if(r.ok)return c.put(f,r)}).catch(()=>{})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
