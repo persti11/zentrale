@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261215173632';
+const APP_VER='20261216140920';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -3512,9 +3512,9 @@ function viewNew(){if(!DRAFT)DRAFT=newDraft();const D=DRAFT;
   let last='';for(const l of L){if(!l.lieferant)l.lieferant=last;if(!l.lieferant){toast('Bitte beim ersten Artikel den Lieferanten wählen');return}last=l.lieferant}
   const oid=uid('a'),now=Date.now();let anz=num(D.anzahlung)||0;
   const items=L.map((l,i)=>{const o={id:uid('o'),oid,datum:D.datum||todayISO(),kunde:D.kunde,tel:D.tel.trim(),lieferant:l.lieferant,artnr:l.artnr||'',artikel:capFirst(String(l.artikel).trim()),groesse:String(l.groesse||'').trim(),farbe:String(l.farbe||'').trim(),
-   var:l.var??null,hnr:l.hnr||'',lagerBase:l.lager??null,menge:num(l.menge)||1,uvp:l.uvp??null,rabatt:l.rabatt||0,kpreis:l.kpreis??null,einkauf:l.einkauf??null,einkaufFix:!!l.einkaufFix,top:!!l.top,anzahlung:0,status:'Offen',bestelltAm:'',liefertermin:'',wareDaAm:'',informiertAm:'',abgeholtAm:'',notiz:'',created:now+i,updated:now};
+   var:l.var??null,hnr:l.hnr||'',lagerBase:l.lager??null,menge:num(l.menge)||1,uvp:l.uvp??null,rabatt:l.rabatt||0,kpreis:l.kpreis??null,einkauf:l.einkauf??null,einkaufFix:!!l.einkaufFix,top:!!l.top,anzahlung:0,status:'Offen',bestelltAm:'',liefertermin:'',wareDaAm:'',informiertAm:'',abgeholtAm:'',notiz:D.rkId?'Ersatz für Reklamation':'',created:now+i,updated:now};
    const g=gesamt(o);const take=i===L.length-1?anz:Math.min(anz,g);o.anzahlung=r2(take);anz=r2(anz-take);return o});
-  S.orders.push(...items);ensureCustomer(D.kunde,D.tel.trim(),D.gruppe);save();
+  S.orders.push(...items);if(D.rkId){const rr=(S.rk||[]).find(x=>x.id===D.rkId);if(rr){rr.ersatzBestelltAm=todayISO();rr.ersatzOid=oid;rr.updated=Date.now()}}ensureCustomer(D.kunde,D.tel.trim(),D.gruppe);save();
   const k=D.kunde;DRAFT=null;toast('Bestellung übernommen: '+items.length+' Artikel für '+k);goOrders({q:k,st:'all'})};
  renderLines();
  return h('div',{},
@@ -4128,7 +4128,7 @@ function rkDialog(r,pre){const isNew=!r;r=r||Object.assign({id:uid('r'),datum:to
    loesung:lo.value,betrag:num(g('betrag')),eingeschicktAm:g('eingeschicktAm'),entschiedenAm:g('entschiedenAm'),erledigtAm:g('erledigtAm'),fehler:capSent(fe_.value.trim()),notiz:capSent(no.value.trim()),menge:Math.max(1,parseInt(g('menge'),10)||1),grund:gr.value,serien:g('serien'),updated:Date.now()});
   if(r._var){r.var=r._var;delete r._var}rkSetStatus(r,st.value);if(r.kunde)ensureCustomer(r.kunde,r.tel);
   S.rk=S.rk||[];if(isNew){r.created=Date.now();S.rk.push(r)}save();document.getElementById('dlg').close();render();toast(isNew?'Reklamation angelegt':'Gespeichert')};
- openDlg(isNew?'Neue Reklamation':'Reklamation bearbeiten',body,[!isNew?h('button',{class:'btn',onclick:()=>{if(!confirm('Reklamation „'+r.artikel+'“ löschen?'))return;S.rk=S.rk.filter(x=>x!==r);save();document.getElementById('dlg').close();render()}},'Löschen'):null,
+ openDlg(isNew?'Neue Reklamation':'Reklamation bearbeiten',body,[!isNew?h('button',{class:'btn',onclick:()=>{if(!confirm('Reklamation „'+r.artikel+'“ löschen?'))return;S.rk=S.rk.filter(x=>x!==r);save();document.getElementById('dlg').close();render()}},'Löschen'):null,!isNew?h('button',{class:'btn',onclick:()=>rkOrder(r)},'🛒 Neuen bestellen'):null,
   h('span',{class:'grow'}),h('button',{class:'btn',onclick:()=>document.getElementById('dlg').close()},'Abbrechen'),h('button',{class:'btn pri',onclick:saveIt},'Speichern')].filter(Boolean))}
 function rkMatch(r,q){const toks=N(q).split(/\s+/).filter(Boolean);if(!toks.length)return true;
  const w=N([r.kunde,r.tel,r.artikel,r.artnr,r.groesse,r.fehler,r.claim,r.beleg,r.notiz,r.lieferant,r.loesung].join(' '));const words=w.split(/[^a-z0-9]+/);const dig=String(r.tel||'').replace(/\D/g,'');
@@ -4514,6 +4514,19 @@ function viewGS(){const all=S.gs||[];const cnt={};all.forEach(x=>{if(x.nr!=='')c
   box,
   h('div',{class:'sm mu',style:'margin-top:8px'},'Beim Einlösen die Nummer suchen und „Einlösen“ antippen. Wird nur ein Teil verbraucht, bleibt der Rest als Guthaben offen. Nächste freie Nummer: '+gsNext()+'.'))}
 
+/* ===== Reklamation → Bestellung (Ersatz bestellen) ===== */
+function rkOrder(r){if(DRAFT&&(DRAFT.lines.length||DRAFT.kunde)&&!confirm('Es gibt schon eine angefangene Bestellung. Verwerfen und eine neue für diese Reklamation beginnen?'))return;
+ if(r.ersatzBestelltAm&&!confirm('Für diese Reklamation wurde am '+fd(r.ersatzBestelltAm)+' schon eine Bestellung angelegt. Noch eine anlegen?'))return;
+ const dl=document.getElementById('dlg');if(dl&&dl.open)dl.close();
+ DRAFT=newDraft();DRAFT.kunde=r.kunde||'';DRAFT.tel=r.tel||'';DRAFT.rkId=r.id;
+ const c=r.kunde&&(S.customers||[]).find(x=>x.name===r.kunde);if(c&&c.gruppe)DRAFT.gruppe=c.gruppe;
+ const M=rowMap();const exact=r.artnr&&r.var?M.get(r.artnr+'|'+r.var):null,base=r.artnr?M.get(r.artnr+'|*'):null;let l;
+ if(exact)l=lineFromArt(exact);
+ else if(base){l=lineFromArt(base);l.var=null;l.lager=null;l.groesse=r.groesse||'';l.farbe=''}
+ else l={u:uid('l'),var:null,hnr:'',artnr:r.artnr||'',artikel:r.artikel||'',groesse:r.groesse||'',farbe:'',menge:1,uvp:null,store:null,einkauf:null,lager:null,kat:'',top:false,lieferant:'',rabatt:0,rabattManual:false,kpManual:false,kpreis:null};
+ l.menge=Math.max(1,parseInt(r.menge,10)||1);if(r.lieferant)l.lieferant=r.lieferant;DRAFT.lines.push(l);
+ VIEW='new';render();toast(r.kunde?'Bestellung vorbereitet – Preis prüfen und „Bestellung übernehmen“':'Bestellung vorbereitet – bitte noch den Kunden eintragen',6000)}
+
 function viewRK(){const all=S.rk||[];
  const q=h('input',{type:'search',placeholder:'Suchen: Kunde, Telefon, Artikel, Fehler, Claim-Nr. …',value:RKF.q,style:'width:100%'});q.id='rkq';
  const supSel=h('select',{onchange:e=>{RKF.sup=e.target.value;run()}},h('option',{value:''},'Alle Lieferanten'),SUPPLIERS.map(s=>h('option',{value:s,selected:RKF.sup===s},s+' ('+all.filter(r=>r.lieferant===s&&RK_OPEN.includes(r.status)).length+' offen)')));
@@ -4527,8 +4540,8 @@ function viewRK(){const all=S.rk||[];
     h('tbody',{},cur.map(r=>{const ss=h('select',{class:RK_CLS[r.status]||'',style:'font-weight:600;border:0;border-radius:6px;padding:4px 6px',onchange:e=>{rkSetStatus(r,e.target.value);save();render();toast(r.artikel+': '+r.status)}},RK_ST.map(s=>h('option',{value:s,selected:r.status===s},s)));
      return h('tr',{class:r.status==='Erledigt'?'closed':''},h('td',{},fd(r.datum),r.eingeschicktAm?h('div',{class:'sm '+(old(r)?'neg':'mu')},'eingeschickt '+fd(r.eingeschicktAm)+(old(r)?' – nachfragen!':'')):null),
       h('td',{},r.lieferant),h('td',{},r.kunde?h('b',{},r.kunde):h('span',{class:'mu'},'Lager'),r.tel?h('div',{class:'sm mu'},r.tel):null),
-      h('td',{},r.artikel,h('div',{class:'sm mu'},[r.groesse,r.artnr?'Nr. '+r.artnr:''].filter(Boolean).join(' · '))),h('td',{class:'sm',style:'max-width:260px'},r.fehler),h('td',{class:'sm'},r.claim||''),
-      h('td',{},ss),h('td',{class:'sm'},r.loesung||'',r.betrag?h('div',{},fe(r.betrag)):null),h('td',{},h('button',{class:'icon',title:'Bearbeiten',onclick:()=>rkDialog(r)},'✎')))})))):
+      h('td',{},r.artikel,h('div',{class:'sm mu'},[r.groesse,r.artnr?'Nr. '+r.artnr:''].filter(Boolean).join(' · ')),r.ersatzBestelltAm?h('div',{class:'sm pos',style:'cursor:pointer',title:'Bestellung anzeigen',onclick:()=>goOrders({q:r.kunde||r.artikel,st:'all'})},'🛒 Ersatz bestellt '+fd(r.ersatzBestelltAm)):null),h('td',{class:'sm',style:'max-width:260px'},r.fehler),h('td',{class:'sm'},r.claim||''),
+      h('td',{},ss),h('td',{class:'sm'},r.loesung||'',r.betrag?h('div',{},fe(r.betrag)):null),h('td',{},r.status!=='Erledigt'||r.ersatzBestelltAm?h('button',{class:'btn sm',title:'Bestellung für einen neuen Artikel anlegen',onclick:()=>rkOrder(r)},'🛒 Bestellen'):null,h('button',{class:'icon',title:'Bearbeiten',onclick:()=>rkDialog(r)},'✎')))})))):
    h('div',{class:'card empty'},all.length?'Keine Reklamation passt zu Filter/Suche.':'Noch keine Reklamationen. Über „＋ Neue Reklamation“ anlegen.'))};
  q.addEventListener('input',debounce(()=>{RKF.q=q.value;run()},150));
  const cnt=s=>all.filter(r=>r.status===s).length;
