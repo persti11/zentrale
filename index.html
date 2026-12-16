@@ -3011,7 +3011,7 @@ const DEFAULT_DISC=()=>({groups:['NHA/KAC','HCF','Stammkunde','Mitarbeiter'],
   'HCF':{'Schutz':[30,30],'Schläger':[35,35],'Skates':[0,0]},
   'Stammkunde':{'Schutz':[0,0],'Schläger':[0,30],'Skates':[0,30]},
   'Mitarbeiter':{'Schutz':[40,40],'Schläger':[40,40],'Skates':[40,40]}}});
-const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],scanMap:[],gs:[],
+const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],scanMap:[],gs:[],sl:[],
  staff:[{k:'m1',n:'Mitarbeiter 1'},{k:'m2',n:'Mitarbeiter 2'}],discounts:DEFAULT_DISC(),
  settings:{remindDays:7,maxRabatt:40,
   msgDa:'Hallo {vorname},\ndeine Bestellung ist bei uns eingetroffen: {artikel}.\n{betrag}\nDu kannst sie zu unseren Öffnungszeiten im Shop abholen.\n\nLiebe Grüße\nBuddy\'s Hockey',
@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261216140920';
+const APP_VER='20261216174707';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -3706,7 +3706,7 @@ function softRender(){const d=document.getElementById('dlg');const a=document.ac
    Änderungen werden pro Eintrag (Bestellung, Kunde, Aufgabe …) zusammengeführt – nichts wird stillschweigend überschrieben. */
 const SH_FILE='zentrale-daten.json',SH_ART='zentrale-artikel.json',SH_ARTI='zentrale-artikel-info.json';
 const SH_LOCAL=['lastBackup','lastAutoBackup','lastAutoFile','sageAuto'];   // je PC eigen
-const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap','scanMap','gs'];                   // pro Eintrag zusammenführen
+const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap','scanMap','gs','sl'];                   // pro Eintrag zusammenführen
 let SHDIR=null,shState='',shErr='',shBase=null,shBusy=false,shAgain=false,shT=null,shLastOk=null,shLastBy='',shLastAt='',shFileMod=0,shArtSeen='',shConfLast=0;
 let PCNAME='';let SHW=[];let LITE=false;let shArtLast=0;let shPollLast=0;
 const liteHidden=()=>LITE&&document.visibilityState!=='visible';
@@ -4514,6 +4514,47 @@ function viewGS(){const all=S.gs||[];const cnt={};all.forEach(x=>{if(x.nr!=='')c
   box,
   h('div',{class:'sm mu',style:'margin-top:8px'},'Beim Einlösen die Nummer suchen und „Einlösen“ antippen. Wird nur ein Teil verbraucht, bleibt der Rest als Guthaben offen. Nächste freie Nummer: '+gsNext()+'.'))}
 
+/* ================= Schliffe (Hohlschliff je Kunde merken) ================= */
+const SL_LIST=[['3/8"',10,0],['7/16"',11,0],['1/2"',13,1],['9/16"',14,0],['5/8"',16,1],['11/16"',17,0],['3/4"',19,1,'6/8'],['13/16"',21,0],['7/8"',22,1],['15/16"',24,0],['1"',25,1,'8/8'],['1-1/8"',29,0],['1-1/4"',31,1]];
+let SLF={q:'',s:''};
+const slMm=v=>{const e=SL_LIST.find(x=>x[0]===v);return e?e[1]+' mm':''};
+function slDialog(x,pre){const isNew=!x;x=x?Object.assign({},x):Object.assign({id:uid('sl'),kunde:'',tel:'',schliff:'',notiz:'',created:Date.now()},pre||{});
+ let cur=x.schliff||'';const kn=h('input',{type:'text',value:x.kunde||'',placeholder:'Name des Kunden'}),tel=h('input',{type:'tel',value:x.tel||''}),
+  own=h('input',{type:'text',value:SL_LIST.some(e=>e[0]===cur)?'':cur,placeholder:'z. B. Flat Bottom 90/75, 1-1/2" …',style:'width:100%'}),
+  no=h('textarea',{value:x.notiz||'',rows:2,placeholder:'z. B. Tormann, Profil, Schuhmodell, „immer etwas schärfer“ …'});
+ const grid=h('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px'});
+ const paint=()=>grid.replaceChildren(...SL_LIST.map(e=>h('button',{type:'button',class:'btn'+(cur===e[0]?' pri':''),style:'padding:8px 4px;display:block;text-align:center;line-height:1.25'+(e[2]?'':';opacity:.8;border-style:dashed'),
+   onclick:()=>{cur=e[0];own.value='';paint()}},h('b',{style:'font-size:'+(e[2]?'16px':'14px')},e[0]),h('div',{class:'sm',style:'opacity:.8'},e[1]+' mm'+(e[3]?' · '+e[3]:'')))));
+ own.addEventListener('input',()=>{if(own.value.trim()){cur=own.value.trim();paint()}});paint();
+ const saveIt=()=>{const k=capWords(kn.value.trim());if(!k){kn.focus();toast('Bitte den Namen eintragen');return}const s=own.value.trim()||cur;if(!s){toast('Bitte einen Schliff wählen');return}
+  x.kunde=k;x.tel=tel.value.trim();x.schliff=s;x.notiz=no.value.trim();x.updated=Date.now();
+  S.sl=S.sl||[];const i=S.sl.findIndex(y=>y.id===x.id);if(i>=0)S.sl[i]=x;else S.sl.push(x);ensureCustomer(x.kunde,x.tel);save();document.getElementById('dlg').close();render();toast(x.kunde+': '+x.schliff)};
+ openDlg(isNew?'Schliff speichern':'Schliff von '+x.kunde,h('div',{},
+   h('div',{class:'fgrid'},lab('Kunde *',acBox(kn,{complete:completeCust,items:v=>custItems(v,c=>{kn.value=c.name;if(!tel.value.trim()&&c.tel)tel.value=c.tel})})),lab('Telefon',tel)),
+   h('div',{style:'margin-top:12px'},h('div',{class:'row sm mu',style:'margin-bottom:6px'},h('span',{},'◀ tiefer: mehr Biss / Halt'),h('span',{class:'grow'}),h('span',{},'flacher: mehr Gleiten ▶')),grid,
+    h('div',{class:'sm mu',style:'margin-top:4px'},'Gestrichelt = Zwischenschliff')),
+   h('div',{style:'margin-top:10px'},lab('Anderer Schliff (frei eintragen)',own)),h('div',{style:'margin-top:8px'},lab('Notiz',no))),
+  [!isNew?h('button',{class:'btn',onclick:()=>{if(!confirm('Schliff von „'+x.kunde+'“ löschen?'))return;S.sl=(S.sl||[]).filter(y=>y.id!==x.id);save();document.getElementById('dlg').close();render()}},'Löschen'):null,
+   h('span',{class:'grow'}),h('button',{class:'btn',onclick:()=>document.getElementById('dlg').close()},'Abbrechen'),h('button',{class:'btn pri',onclick:saveIt},'Speichern')].filter(Boolean));
+ if(isNew)setTimeout(()=>kn.focus(),50)}
+function viewSL(){const all=S.sl||[];const q=h('input',{type:'search',placeholder:'Kunde suchen …',value:SLF.q,style:'width:100%'});const box=h('div',{});
+ const used=[...new Set(all.map(x=>x.schliff))].sort((a,b)=>{const i=SL_LIST.findIndex(e=>e[0]===a),j=SL_LIST.findIndex(e=>e[0]===b);return (i<0?99:i)-(j<0?99:j)||a.localeCompare(b)});
+ const sel=h('select',{onchange:e=>{SLF.s=e.target.value;run()}},h('option',{value:''},'Alle Schliffe'),used.map(s=>h('option',{value:s,selected:SLF.s===s},s+' ('+all.filter(x=>x.schliff===s).length+')')));
+ const run=()=>{const toks=SLF.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const cur=all.filter(x=>(!SLF.s||x.schliff===SLF.s)&&toks.every(t=>[x.kunde,x.tel,x.schliff,x.notiz].join(' ').toLowerCase().includes(t))).sort((a,b)=>String(a.kunde).localeCompare(String(b.kunde),'de'));
+  box.replaceChildren(h('div',{class:'mu',style:'margin-bottom:8px'},cur.length+' Kunden'),
+   cur.length?h('div',{class:'tw'},h('table',{class:'t'},h('thead',{},h('tr',{},h('th',{},'Kunde'),h('th',{},'Schliff'),h('th',{},'Notiz'),h('th',{},'Geändert'),h('th',{},''))),
+    h('tbody',{},cur.slice(0,300).map(x=>h('tr',{},h('td',{},h('b',{},x.kunde),x.tel?h('div',{class:'sm mu'},x.tel):null),
+     h('td',{},h('b',{style:'font-size:18px'},x.schliff),slMm(x.schliff)?h('span',{class:'sm mu'},'  '+slMm(x.schliff)):null),
+     h('td',{class:'sm',style:'max-width:320px'},x.notiz||''),h('td',{class:'sm mu'},x.updated?fd(new Date(x.updated).toISOString().slice(0,10)):''),
+     h('td',{},h('button',{class:'icon',title:'Bearbeiten',onclick:()=>slDialog(x)},'✎'))))))):
+   h('div',{class:'card empty'},all.length?(SLF.q.trim()?h('div',{},'Kein Kunde gefunden. ',h('button',{class:'btn pri',style:'margin-left:8px',onclick:()=>slDialog(null,{kunde:capWords(SLF.q.trim())})},'＋ „'+capWords(SLF.q.trim())+'“ anlegen')):'Nichts gefunden.'):'Noch keine Schliffe gespeichert. Über „＋ Schliff speichern“ anlegen.'),
+   cur.length>300?h('div',{class:'sm mu',style:'margin-top:6px'},'Es werden die ersten 300 gezeigt – bitte suchen.'):null)};
+ q.addEventListener('input',debounce(()=>{SLF.q=q.value;run()},150));run();
+ return h('div',{},h('div',{class:'row',style:'margin-bottom:12px'},h('h2',{style:'margin:0'},'Schliffe'),h('span',{class:'pill'},all.length+' Kunden'),h('span',{class:'grow'}),h('button',{class:'btn pri',onclick:()=>slDialog(null)},'＋ Schliff speichern')),
+  h('div',{class:'row',style:'margin-bottom:12px'},h('div',{style:'flex:1;min-width:220px'},q),sel),box,
+  h('div',{class:'sm mu',style:'margin-top:8px'},'Kleinere Zahl = tieferer Schliff (mehr Biss), größere Zahl = flacher (mehr Gleiten). Kommt der Kunde wieder, Namen suchen und den Schliff ablesen.'))}
+
 /* ===== Reklamation → Bestellung (Ersatz bestellen) ===== */
 function rkOrder(r){if(DRAFT&&(DRAFT.lines.length||DRAFT.kunde)&&!confirm('Es gibt schon eine angefangene Bestellung. Verwerfen und eine neue für diese Reklamation beginnen?'))return;
  if(r.ersatzBestelltAm&&!confirm('Für diese Reklamation wurde am '+fd(r.ersatzBestelltAm)+' schon eine Bestellung angelegt. Noch eine anlegen?'))return;
@@ -4914,7 +4955,7 @@ function viewData(){
 
 /* ================= Navigation & Start ================= */
 let VIEW='start';
-const TABS=[['start','Start'],['orders','Bestellungen'],['new','＋ Neue Bestellung'],['lager','Lagerbestellungen'],['art','Artikel'],['cust','Kunden'],['tasks','Aufgaben'],['infos','Infos für den Chef'],['ad','Außendienst'],['sb','Stickboxen'],['rk','Reklamationen'],['gf','Umlagerung'],['gs','Gutscheine'],['data',IS_PHONE?'📱 Handy':'Daten']];
+const TABS=[['start','Start'],['orders','Bestellungen'],['new','＋ Neue Bestellung'],['lager','Lagerbestellungen'],['art','Artikel'],['cust','Kunden'],['tasks','Aufgaben'],['infos','Infos für den Chef'],['ad','Außendienst'],['sb','Stickboxen'],['rk','Reklamationen'],['gf','Umlagerung'],['gs','Gutscheine'],['sl','Schliffe'],['data',IS_PHONE?'📱 Handy':'Daten']];
 function renderChrome(){const tabs=document.getElementById('tabs');const k=kpi();const lk=lagerKpi();const ur=S.infos.filter(i=>!i.read).length;const to=S.tasks.filter(t=>!t.done&&t.due&&t.due<todayISO()).length;
  tabs.replaceChildren(...TABS.map(([v,n])=>h('button',{class:VIEW===v?'on':'',onclick:()=>{VIEW=v;editing=null;render();window.scrollTo(0,0)}},n,
   v==='orders'&&k.an?h('span',{class:'cnt',title:'Kunden anrufen'},String(k.an)):null,v==='art'&&k.nn?h('span',{class:'cnt',title:'Nachbestellen'},String(k.nn)):null,v==='infos'&&ur?h('span',{class:'cnt'},String(ur)):null,v==='tasks'&&to?h('span',{class:'cnt'},String(to)):null,v==='new'&&DRAFT&&DRAFT.lines.length?h('span',{class:'cnt'},String(DRAFT.lines.length)):null,v==='rk'&&rkOpenN()?h('span',{class:'cnt',title:'Noch nicht eingeschickt'},String(rkOpenN())):null,v==='lager'&&lk.neu?h('span',{class:'cnt',title:'Neu eingetroffen'},String(lk.neu)):null,v==='gf'&&gfOpenN()?h('span',{class:'cnt',title:'Offene Umlagerungen'},String(gfOpenN())):null)));if(IS_PHONE)phTabs();
@@ -4927,7 +4968,7 @@ function renderChrome(){const tabs=document.getElementById('tabs');const k=kpi()
   IDB?'':h('span',{class:'warn'},'⚠ Speicher nicht verfügbar')].filter(Boolean))}
 function render(){renderChrome();
  const app=document.getElementById('app');const y=window.scrollY;
- const fn={start:viewStart,orders:viewOrders,new:viewNew,lager:viewLager,art:viewArt,cust:viewCust,tasks:viewTasks,infos:viewInfos,ad:viewAD,sb:viewSB,rk:viewRK,gf:viewGF,gs:viewGS,data:viewData}[VIEW]||viewStart;
+ const fn={start:viewStart,orders:viewOrders,new:viewNew,lager:viewLager,art:viewArt,cust:viewCust,tasks:viewTasks,infos:viewInfos,ad:viewAD,sb:viewSB,rk:viewRK,gf:viewGF,gs:viewGS,sl:viewSL,data:viewData}[VIEW]||viewStart;
  app.replaceChildren(fn());window.scrollTo(0,y)}
 /* ================= Handy-App: Abgleich Handy ↔ PC (direkt, verschlüsselt, ohne Online-Speicher) =================
    PC  = „Gastgeber“: wartet unter einer geheimen Kennung (aus dem Kopplungscode) auf Handys.
