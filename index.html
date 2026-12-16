@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261216174707';
+const APP_VER='20261216182743';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -5237,11 +5237,40 @@ function zsCardPC(){const url=h('input',{value:S.settings.syncUrl||'',placeholde
   h('div',{class:'sm mu',style:'margin:4px 0 8px'},'Dann muss für den Abgleich kein PC offen sein. Daten werden vorher hier verschlüsselt – am Server liegt nur Datensalat.'),
   url,h('div',{class:'row',style:'margin-top:8px;gap:8px'},h('button',{class:'btn',onclick:()=>zsTest(url.value)},'Verbindung testen'),h('button',{class:'btn pri',onclick:async()=>{if(await zsSetUrl(url.value)){toast(url.value?'Gespeichert – gleiche ab …':'Server-Abgleich ausgeschaltet');render()}}},'Speichern')),
   zsOn()?h('div',{class:'sm',style:'margin-top:8px'},'Status: ',ZS.state==='ok'?'✓ abgeglichen '+(ZS.last?phTime(ZS.last):''):ZS.state==='error'?h('span',{class:'warn'},ZS.err):ZS.state||'…'):null,
+  zsOn()?h('div',{style:'margin-top:8px'},h('button',{class:'btn',onclick:zsSnapDialog},'🗄 Sicherungen am Server – Gelöschtes zurückholen')):null,
   ZS.log.length?h('details',{style:'margin-top:8px'},h('summary',{class:'sm'},'Protokoll'),h('pre',{class:'sm',style:'white-space:pre-wrap;font-size:11px'},ZS.log.join('\n'))):null)}
 function zsCardPhone(){const url=h('input',{value:ZS.url||'',placeholder:'https://…/zentrale-sync',style:'width:100%'});
  return h('div',{style:'margin-top:14px'},h('label',{class:'sm'},'Server-Adresse (kommt automatisch über den QR-Code)'),url,
   h('div',{class:'row',style:'margin-top:8px;gap:8px'},h('button',{class:'btn',onclick:()=>zsTest(url.value)},'Testen'),h('button',{class:'btn pri',onclick:async()=>{if(await zsSetUrl(url.value))render()}},'Speichern')),
+  zsOn()?h('div',{style:'margin-top:8px'},h('button',{class:'btn',onclick:zsSnapDialog},'🗄 Sicherungen am Server')):null,
   ZS.log.length?h('details',{style:'margin-top:8px'},h('summary',{class:'sm'},'Server-Protokoll'),h('pre',{class:'sm',style:'white-space:pre-wrap;font-size:11px'},ZS.log.join('\n'))):null)}
+/* ===== Sicherungen am Server: Stunden-Stände (24 h) und Tages-Stände (14 Tage) – Gelöschtes zurückholen ===== */
+const ZS_SNAP_KEYS={orders:'Bestellungen',rk:'Reklamationen',gs:'Gutscheine',sl:'Schliffe',customers:'Kunden',tasks:'Aufgaben',infos:'Infos',gf:'Umlagerungen',sbBoxes:'Stickboxen',sbItems:'Stickbox-Einträge',lager:'Lagerbestellungen',artOwn:'eigene Artikel',adItems:'Außendienst-Einträge',adPays:'Außendienst-Zahlungen',adPeople:'Außendienst-Personen'};
+const zsSnapDate=id=>new Date(id.slice(0,10)+'T'+id.slice(11,13)+':00:00Z');
+async function zsSnapReq(path,json){const {box}=await zsKeys();const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),30000);
+ try{const r=await fetch(zsUrlNow()+'/v1/'+path,{headers:{'X-Box':box},cache:'no-store',signal:ctl.signal});
+  if(r.status===400)throw new Error('Der Server kann noch keine Sicherungen – bitte das Server-Programm einmal aktualisieren.');if(!r.ok)throw new Error('Server antwortet mit Fehler '+r.status);
+  return json?await r.json():await r.arrayBuffer()}
+ catch(e){if(e.name==='AbortError')throw new Error('Server antwortet nicht');if(/Failed to fetch|NetworkError|Load failed/i.test(e.message))throw new Error(navigator.onLine?'Server nicht erreichbar':'kein Internet');throw e}finally{clearTimeout(t)}}
+function zsSnapMissing(snap){const out={};let n=0;for(const k in ZS_SNAP_KEYS){const a=snap&&snap[k];if(!Array.isArray(a))continue;const have=new Set((S[k]||[]).map(shKey));const m=a.filter(x=>!have.has(shKey(x)));if(m.length){out[k]=m;n+=m.length}}return{out,n}}
+async function zsSnapDialog(){if(!zsOn()){toast('Der Server-Abgleich ist nicht eingerichtet.');return}
+ const box=h('div',{},h('div',{class:'mu'},'Lade die Liste der Sicherungen …'));
+ openDlg('Sicherungen am Server',h('div',{},h('div',{class:'sm mu',style:'margin-bottom:10px'},'Der Server hebt den Stand jeder Stunde der letzten 24 Stunden auf und für die letzten 14 Tage je einen Stand pro Tag. Damit lassen sich versehentlich gelöschte Einträge zurückholen. Nichts wird überschrieben – es kommt nur dazu, was fehlt.'),box),
+  [h('span',{class:'grow'}),h('button',{class:'btn',onclick:()=>document.getElementById('dlg').close()},'Schließen')]);
+ let L;try{L=await zsSnapReq('snaps',true)}catch(e){box.replaceChildren(h('div',{class:'warn'},e.message||String(e)));return}
+ if(!L.length){box.replaceChildren(h('div',{class:'mu'},'Noch keine Sicherung vorhanden – die erste entsteht bei der nächsten Änderung.'));return}
+ const today=new Date().toDateString();const info=h('div',{style:'margin-top:10px'});
+ const check=async(s,btn)=>{btn.disabled=true;info.replaceChildren(h('div',{class:'mu'},'Lade und entschlüssle …'));
+  try{const snap=await zsOpen(await zsSnapReq('snap/'+s.id));const m=zsSnapMissing(snap);const when=zsSnapDate(s.id).toLocaleString('de-AT',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+   if(!m.n){info.replaceChildren(h('div',{class:'card',style:'padding:10px'},'Im Stand von '+when+' fehlt nichts, was jetzt nicht auch da ist.'));return}
+   info.replaceChildren(h('div',{class:'card',style:'padding:10px'},h('b',{},'Im Stand von '+when+' gibt es '+m.n+' Einträge, die jetzt fehlen:'),
+    h('ul',{style:'margin:6px 0 10px 18px'},Object.keys(m.out).map(k=>h('li',{},m.out[k].length+' × '+ZS_SNAP_KEYS[k]+(m.out[k][0]&&(m.out[k][0].kunde||m.out[k][0].name||m.out[k][0].artikel)?' (z. B. '+[m.out[k][0].kunde||m.out[k][0].name,m.out[k][0].artikel].filter(Boolean).join(' – ')+')':'')))),
+    h('div',{class:'sm mu',style:'margin-bottom:8px'},'Achtung: Dazu gehört auch alles, was seither absichtlich gelöscht wurde.'),
+    h('button',{class:'btn pri',onclick:()=>{const m2=zsSnapMissing(snap);for(const k in m2.out)S[k]=(S[k]||[]).concat(m2.out[k]);save();document.getElementById('dlg').close();render();toast(m2.n+' Einträge zurückgeholt',6000)}},'Diese '+m.n+' Einträge zurückholen')))}
+  catch(e){info.replaceChildren(h('div',{class:'warn'},e.message||String(e)))}finally{btn.disabled=false}};
+ box.replaceChildren(h('div',{style:'max-height:38vh;overflow:auto;border:1px solid var(--bd);border-radius:8px'},L.map(s=>{const d=zsSnapDate(s.id);const isT=d.toDateString()===today;
+   const b=h('button',{class:'btn sm',onclick:e=>check(s,e.currentTarget)},'Prüfen');
+   return h('div',{class:'row',style:'padding:7px 10px;border-bottom:1px solid var(--bd);gap:8px'},h('b',{},isT?'Heute':d.toLocaleDateString('de-AT',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'})),h('span',{},d.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+' Uhr'),h('span',{class:'sm mu'},Math.max(1,Math.round(s.n/1024))+' KB'),h('span',{class:'grow'}),b)})),info)}
 
 /* ================= Handy-Layout: Tabellen als Karten, Leiste unten ================= */
 const PH_MAIN=[['start','🏠','Start'],['orders','📋','Bestellungen'],['new','＋','Neu'],['rk','🛠','Reklam.']];

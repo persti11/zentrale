@@ -43,7 +43,7 @@ MemoryMax=300M
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable --now zentrale-sync >/dev/null
+systemctl enable --now zentrale-sync >/dev/null; systemctl restart zentrale-sync; sleep 1
 sleep 1
 curl -fsS "http://127.0.0.1:$PORT/ping" >/dev/null && echo "Dienst läuft." || { warn "Dienst startet nicht – Details: journalctl -u zentrale-sync -n 30"; exit 1; }
 

@@ -9,10 +9,16 @@ Endpunkte (beliebiges Präfix davor erlaubt, z. B. /zentrale-sync/v1/state):
   HEAD/GET  /v1/<doc>   -> Inhalt + Kopfzeile X-Ver (0 = noch leer)
   PUT       /v1/<doc>   -> nur wenn X-If-Ver == aktuelle Version, sonst 409
   doc = state | art
+  GET       /v1/snaps          -> Liste der Sicherungen (JSON)
+  GET       /v1/snap/<kennung> -> eine Sicherung (verschlüsselt wie der Stand)
+
+Sicherungen: nach jeder Änderung des Stands wird eine Kopie für die laufende Stunde
+abgelegt. Aufgehoben werden die Stunden-Stände der letzten 24 Stunden und je Tag der
+letzte Stand der vergangenen 14 Tage. Auch die Sicherungen sind nur Datensalat.
 
 Nur Python-Standardbibliothek. Läuft hinter nginx/Apache (HTTPS) auf 127.0.0.1.
 """
-import os, re, threading, time
+import calendar, json, os, re, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 DATA = os.environ.get("ZS_DATA", "/var/lib/zentrale-sync")
@@ -23,7 +29,54 @@ MAX_BOXES = int(os.environ.get("ZS_MAX_BOXES", "20"))                    # Schut
 DOCS = {"state", "art"}
 PATH_RE = re.compile(r"^/(?:[A-Za-z0-9._-]+/)*v1/(state|art)/?$")
 BOX_RE = re.compile(r"^[0-9a-f]{64}$")
+SNAP_RE = re.compile(r"^/(?:[A-Za-z0-9._-]+/)*v1/snap/(\d{4}-\d{2}-\d{2}_\d{2})/?$")
+SNAPS_RE = re.compile(r"^/(?:[A-Za-z0-9._-]+/)*v1/snaps/?$")
+SNAP_FILE = re.compile(r"^state-(\d{4}-\d{2}-\d{2}_\d{2})\.bin$")
+KEEP_HOURS = int(os.environ.get("ZS_KEEP_HOURS", "24"))
+KEEP_DAYS = int(os.environ.get("ZS_KEEP_DAYS", "14"))
 LOCK = threading.Lock()
+
+
+def snap_keep(ids, now):
+    """Welche Sicherungen bleiben: alle der letzten KEEP_HOURS Stunden, sonst je Tag die letzte (KEEP_DAYS Tage)."""
+    keep, last = set(), {}
+    for i in sorted(ids):
+        try:
+            t = calendar.timegm(time.strptime(i, "%Y-%m-%d_%H"))
+        except ValueError:
+            continue
+        age = now - t
+        if age <= KEEP_HOURS * 3600:
+            keep.add(i)
+        if age <= (KEEP_DAYS + 1) * 86400:
+            last[i[:10]] = i
+    days = sorted(last)[-(KEEP_DAYS + 1):]
+    return keep | {last[d] for d in days}
+
+
+def snap_write(d, now=None):
+    """Aktuellen Stand als Sicherung der laufenden Stunde ablegen (Kennung in UTC; Hardlink, kostet keinen Platz extra)."""
+    now = now or time.time()
+    sd = os.path.join(d, "snap")
+    try:
+        os.makedirs(sd, mode=0o700, exist_ok=True)
+        dst = os.path.join(sd, "state-" + time.strftime("%Y-%m-%d_%H", time.gmtime(now)) + ".bin")
+        tmp = dst + ".tmp"
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        try:
+            os.link(os.path.join(d, "state.bin"), tmp)
+        except OSError:
+            import shutil
+            shutil.copyfile(os.path.join(d, "state.bin"), tmp)
+        os.replace(tmp, dst)
+        ids = [m.group(1) for m in (SNAP_FILE.match(x) for x in os.listdir(sd)) if m]
+        keep = snap_keep(ids, now)
+        for i in ids:
+            if i not in keep:
+                os.remove(os.path.join(sd, "state-" + i + ".bin"))
+    except OSError as e:  # Sicherung darf den Abgleich nie stören
+        print("Sicherung fehlgeschlagen:", e, flush=True)
 
 
 def box_dir(box):
@@ -39,7 +92,7 @@ def read_ver(box, doc):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "zentrale-sync/1"
+    server_version = "zentrale-sync/2"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):  # nur Fehler ins Journal
@@ -79,7 +132,26 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.split("?")[0].rstrip("/").endswith("/ping") or self.path in ("/ping", "/"):
-            return self.reply(200, b"zentrale-sync ok", ctype="text/plain")
+            return self.reply(200, b"zentrale-sync ok 2", ctype="text/plain")
+        path = self.path.split("?")[0]
+        box0 = (self.headers.get("X-Box") or "").strip().lower()
+        if BOX_RE.match(box0) and SNAPS_RE.match(path):
+            sd = os.path.join(box_dir(box0), "snap")
+            out = []
+            with LOCK:
+                if os.path.isdir(sd):
+                    for x in sorted(os.listdir(sd), reverse=True):
+                        m = SNAP_FILE.match(x)
+                        if m:
+                            out.append({"id": m.group(1), "n": os.path.getsize(os.path.join(sd, x))})
+            return self.reply(200, json.dumps(out).encode(), ctype="application/json")
+        ms = SNAP_RE.match(path)
+        if BOX_RE.match(box0) and ms:
+            try:
+                with LOCK, open(os.path.join(box_dir(box0), "snap", "state-" + ms.group(1) + ".bin"), "rb") as f:
+                    return self.reply(200, f.read())
+            except FileNotFoundError:
+                return self.reply(404, b"not found", ctype="text/plain")
         box, doc = self.target()
         if not box:
             return self.reply(400, b"bad request", ctype="text/plain")
@@ -128,6 +200,8 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(d, doc + ".ver.tmp"), "w") as f:
                 f.write(str(new))
             os.replace(os.path.join(d, doc + ".ver.tmp"), os.path.join(d, doc + ".ver"))
+            if doc == "state":
+                snap_write(d)
         self.reply(200, b"", ver=new)
 
 
