@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261217160049';
+const APP_VER='20261217160432';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -4618,6 +4618,33 @@ async function rkPhotos(r){if(!IDB){toast('Fotos speichern geht hier nicht (kein
 /* Gespeicherte Fotos in den Claim-Dialog laden (holt fehlende vom Server) */
 async function rkphForClaim(all){const out=[];let miss=0;for(const r of all){const L=rkfOf(r);for(let i=0;i<L.length;i++){const x=L[i];try{const l=await rkfBlob(x);const f=new File([l.buf],'App_'+String(i+1).padStart(2,'0')+(x.ext||'.jpg'),{type:l.type||'image/jpeg'});out.push({f,url:/jpe?g|png/.test(l.type||'')?URL.createObjectURL(f):'',pos:0,rid:r.id})}catch(e){miss++}}}
  if(miss)toast(miss+' Foto'+(miss>1?'s konnten':' konnte')+' nicht geladen werden (noch nicht am Server oder kein Internet).',7000);return out}
+
+/* ===== Jede Tabelle mit einem Klick auf die Spaltenüberschrift sortieren (1× aufsteigend, 2× absteigend, 3× wie vorher) ===== */
+const TS={st:{},obs:null,t:0};try{TS.st=JSON.parse(localStorage.getItem('szSort')||'{}')||{}}catch(e){}
+const tsSave=()=>{try{localStorage.setItem('szSort',JSON.stringify(TS.st))}catch(e){}};
+function tsVal(tr,c){const td=tr.cells[c];if(!td)return'';const el=td.querySelector('select,input:not([type=checkbox]):not([type=file])');
+ const t=el?(el.tagName==='SELECT'?((el.selectedOptions&&el.selectedOptions[0])||{}).text||'':el.value):td.textContent;return String(t||'').replace(/\s+/g,' ').trim()}
+function tsKeyOf(v){if(!v||v==='–'||v==='-'||v==='?')return[2,0,''];let m=/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})(?!\d)/.exec(v);
+ if(m){const y=+m[3]<100?2000+ +m[3]:+m[3];return[0,y*10000+ +m[2]*100+ +m[1],'']}
+ m=/^(?:(\d+)[-\s])?(\d+)\/(\d+)"|^(\d+)"/.exec(v);if(m)return[0,m[4]?+m[4]:(+(m[1]||0))+ +m[2]/+m[3],''];
+ m=/^(?:€\s*)?(-?\d[\d.]*(?:,\d+)?)(?:\s*(?:€|mm|Stk\.?|x|×|%))?(?:\s|$)/.exec(v);if(m&&!/[a-zäöü\/"]/i.test(v.slice(0,m[0].length))&&(m[0].trim().length===v.length||/^\s*(€|mm|Fotos?|offen)/.test(v.slice(m[0].length))||/€/.test(m[0]))){const n=parseFloat(m[1].replace(/\./g,'').replace(',','.'));if(!isNaN(n))return[0,n,'']}
+ return[1,0,v.toLowerCase()]}
+function tsOk(t){if(!t.tHead||t.tBodies.length!==1||t.closest('dialog')||t.querySelector('th.sortable:not([data-ts])'))return null;const hr=t.tHead.rows[t.tHead.rows.length-1];if(!hr)return null;
+ const n=hr.cells.length,rows=t.tBodies[0].rows;if(rows.length<2)return null;for(const r of rows){if(r.cells.length!==n)return null;for(const c of r.cells)if(c.colSpan>1)return null}return hr}
+function tsSet(key,col){const s=TS.st[key];if(!s||s.c!==col)TS.st[key]={c:col,d:1};else if(s.d===1)s.d=-1;else delete TS.st[key];tsSave();if(TS.st[key])tsAll();else softRender()}
+function tsOne(t,idx){const hr=tsOk(t);if(!hr)return;const key=VIEW+':'+idx,s=TS.st[key];
+ [...hr.cells].forEach((th,c)=>{const lbl=(th.dataset.tsl||th.textContent||'').trim();if(!lbl)return;
+  if(!th.dataset.ts){th.dataset.ts='1';th.dataset.tsl=lbl;th.classList.add('sortable');th.title='Klicken = sortieren';th.append(h('span',{class:'arr'},' ↕'));th.addEventListener('click',()=>tsSet(key,c))}
+  const a=th.querySelector('.arr'),on=!!(s&&s.c===c),want=on?(s.d===1?' ▲':' ▼'):' ↕';if(a&&a.textContent!==want)a.textContent=want;if(th.classList.contains('on')!==on)th.classList.toggle('on',on)});
+ if(IS_PHONE){const host=t.closest('.tw')||t;let sel=host.previousElementSibling;if(!sel||!sel.classList||!sel.classList.contains('ts-sel')){sel=h('select',{class:'ts-sel',style:'width:100%;margin:0 0 8px',onchange:e=>{const v=e.target.value;if(!v)delete TS.st[key];else{const p=v.split(':');TS.st[key]={c:+p[0],d:+p[1]}}tsSave();if(v)tsAll();else softRender()}},
+    h('option',{value:''},'Sortieren: wie vorgegeben'),[...hr.cells].map((th,c)=>{const l=(th.dataset.tsl||'').trim();return l?[h('option',{value:c+':1'},'↑ '+l),h('option',{value:c+':-1'},'↓ '+l)]:null}));host.before(sel)}
+  const want=s?s.c+':'+s.d:'';if(sel.value!==want)sel.value=want}
+ if(!s||s.c>=hr.cells.length)return;const tb=t.tBodies[0];const rows=[...tb.rows].map((r,i)=>({r,i,k:tsKeyOf(tsVal(r,s.c))}));
+ const sorted=rows.slice().sort((a,b)=>{if(a.k[0]===2||b.k[0]===2)return(a.k[0]===2)-(b.k[0]===2)||a.i-b.i;return s.d*(a.k[0]-b.k[0]||a.k[1]-b.k[1]||a.k[2].localeCompare(b.k[2],'de',{numeric:true}))||a.i-b.i});
+ if(sorted.every((x,i)=>x.r===rows[i].r))return;const f=document.activeElement;sorted.forEach(x=>tb.append(x.r));if(f&&f!==document.body&&document.contains(f)&&f.focus)try{f.focus()}catch(e){}}
+function tsAll(){const m=document.querySelector('main');if(!m)return;try{[...m.querySelectorAll('table.t')].forEach((t,i)=>tsOne(t,i))}catch(e){}if(TS.obs)TS.obs.takeRecords()}
+function tsInit(){const m=document.querySelector('main');if(!m){setTimeout(tsInit,200);return}TS.obs=new MutationObserver(()=>{clearTimeout(TS.t);TS.t=setTimeout(tsAll,40)});TS.obs.observe(m,{childList:true,subtree:true});tsAll()}
+setTimeout(tsInit,300);
 
 /* ===== Reklamation → Bestellung (Ersatz bestellen) ===== */
 function rkOrder(r){if(DRAFT&&(DRAFT.lines.length||DRAFT.kunde)&&!confirm('Es gibt schon eine angefangene Bestellung. Verwerfen und eine neue für diese Reklamation beginnen?'))return;
