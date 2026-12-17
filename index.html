@@ -3011,7 +3011,7 @@ const DEFAULT_DISC=()=>({groups:['NHA/KAC','HCF','Stammkunde','Mitarbeiter'],
   'HCF':{'Schutz':[30,30],'Schläger':[35,35],'Skates':[0,0]},
   'Stammkunde':{'Schutz':[0,0],'Schläger':[0,30],'Skates':[0,30]},
   'Mitarbeiter':{'Schutz':[40,40],'Schläger':[40,40],'Skates':[40,40]}}});
-const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],scanMap:[],gs:[],sl:[],
+const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],scanMap:[],gs:[],sl:[],rkf:[],
  staff:[{k:'m1',n:'Mitarbeiter 1'},{k:'m2',n:'Mitarbeiter 2'}],discounts:DEFAULT_DISC(),
  settings:{remindDays:7,maxRabatt:40,
   msgDa:'Hallo {vorname},\ndeine Bestellung ist bei uns eingetroffen: {artikel}.\n{betrag}\nDu kannst sie zu unseren Öffnungszeiten im Shop abholen.\n\nLiebe Grüße\nBuddy\'s Hockey',
@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261217150825';
+const APP_VER='20261217152251';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -3706,7 +3706,7 @@ function softRender(){const d=document.getElementById('dlg');const a=document.ac
    Änderungen werden pro Eintrag (Bestellung, Kunde, Aufgabe …) zusammengeführt – nichts wird stillschweigend überschrieben. */
 const SH_FILE='zentrale-daten.json',SH_ART='zentrale-artikel.json',SH_ARTI='zentrale-artikel-info.json';
 const SH_LOCAL=['lastBackup','lastAutoBackup','lastAutoFile','sageAuto'];   // je PC eigen
-const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap','scanMap','gs','sl'];                   // pro Eintrag zusammenführen
+const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap','scanMap','gs','sl','rkf'];                   // pro Eintrag zusammenführen
 let SHDIR=null,shState='',shErr='',shBase=null,shBusy=false,shAgain=false,shT=null,shLastOk=null,shLastBy='',shLastAt='',shFileMod=0,shArtSeen='',shConfLast=0;
 let PCNAME='';let SHW=[];let LITE=false;let shArtLast=0;let shPollLast=0;
 const liteHidden=()=>LITE&&document.visibilityState!=='visible';
@@ -4555,39 +4555,69 @@ function viewSL(){const all=S.sl||[];const q=h('input',{type:'search',placeholde
   h('div',{class:'row',style:'margin-bottom:12px'},h('div',{style:'flex:1;min-width:220px'},q),sel),box,
   h('div',{class:'sm mu',style:'margin-top:8px'},'Kleinere Zahl = tieferer Schliff (mehr Biss), größere Zahl = flacher (mehr Gleiten). Kommt der Kunde wieder, Namen suchen und den Schliff ablesen.'))}
 
-/* ===== Fotos zur Reklamation – direkt in der App aufnehmen (bleiben auf diesem Gerät, bis der Claim erstellt ist) ===== */
-let RKPH={idx:{}};
-async function rkphInit(){if(!IDB)return;try{RKPH.idx=await idbGet('rkphIdx')||{};let ch=false;const ids=new Set((S.rk||[]).map(r=>r.id));
-  if(ids.size)for(const rid of Object.keys(RKPH.idx))if(!ids.has(rid)){await idbSet('rkph:'+rid,[]);delete RKPH.idx[rid];ch=true}
-  if(ch)await idbSet('rkphIdx',RKPH.idx);if(Object.keys(RKPH.idx).length)softRender()}catch(e){}}
-async function rkphGet(rid){if(!IDB)return[];try{return(await idbGet('rkph:'+rid))||[]}catch(e){return[]}}
-async function rkphPut(rid,L){await idbSet('rkph:'+rid,L);if(L.length)RKPH.idx[rid]=L.length;else delete RKPH.idx[rid];await idbSet('rkphIdx',RKPH.idx)}
-const rkphN=r=>RKPH.idx[r.id]||0;
+/* ===== Fotos zur Reklamation – in der App aufnehmen, verschlüsselt über den Server auf alle Geräte =====
+   S.rkf = Liste der Fotos (nur Kennung, Reklamation, Zeit) – läuft über den normalen Abgleich.
+   Das Bild selbst liegt im Gerätespeicher ('rkpb:<id>') und verschlüsselt am Server (/v1/ph/<id>). */
+let RKPF={have:{},up:{},busy:false,err:'',miss:0};
+function idbDel(k){return new Promise((res,rej)=>{const tx=IDB.transaction('kv','readwrite');tx.objectStore('kv').delete(k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}
+const rkfOf=r=>(S.rkf||[]).filter(x=>x.rid===r.id).sort((a,b)=>(a.t||0)-(b.t||0));
+const rkphN=r=>{let n=0;const L=S.rkf||[];for(let i=0;i<L.length;i++)if(L[i].rid===r.id)n++;return n};
+const rkfPend=()=>(S.rkf||[]).filter(x=>RKPF.have[x.id]&&!RKPF.up[x.id]).length;
+async function zsSealBin(u8){const {key}=await zsKeys();const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,u8));const out=new Uint8Array(13+ct.length);out[0]=3;out.set(iv,1);out.set(ct,13);return out}
+async function zsOpenBin(buf){const u=new Uint8Array(buf);const {key}=await zsKeys();try{return await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(1,13)},key,u.slice(13))}catch(e){throw new Error('Foto ließ sich nicht entschlüsseln')}}
+async function rkfSaveIdx(){try{await idbSet('rkfHave',RKPF.have);await idbSet('rkfUp',RKPF.up)}catch(e){}}
+async function rkphInit(){if(!IDB)return;try{RKPF.have=await idbGet('rkfHave')||{};RKPF.up=await idbGet('rkfUp')||{};
+  /* Fotos aus der ersten Fassung (nur am Gerät) übernehmen */
+  const old=await idbGet('rkphIdx');if(old&&Object.keys(old).length){S.rkf=S.rkf||[];for(const rid of Object.keys(old)){const L=await idbGet('rkph:'+rid)||[];
+    for(const x of L){if(!x||!x.buf)continue;const id=(x.id||uid('p')).toLowerCase().replace(/[^a-z0-9]/g,'').padEnd(8,'0').slice(0,40);await idbSet('rkpb:'+id,{buf:x.buf,type:x.type||'image/jpeg'});RKPF.have[id]=1;
+     if(!S.rkf.some(y=>y.id===id))S.rkf.push({id,rid,t:x.t||Date.now(),n:x.buf.byteLength,ext:x.ext||'.jpg'})}await idbDel('rkph:'+rid)}
+   await idbDel('rkphIdx');await rkfSaveIdx();save()}
+  /* Bilder am Gerät, die es in der Liste nicht mehr gibt, wegräumen */
+  const ids=new Set((S.rkf||[]).map(x=>x.id));let ch=false;for(const id of Object.keys(RKPF.have))if(!ids.has(id)){try{await idbDel('rkpb:'+id)}catch(e){}delete RKPF.have[id];delete RKPF.up[id];ch=true}
+  if(ch)await rkfSaveIdx();softRender();rkfSync()}catch(e){}}
+async function rkfBlob(x){if(RKPF.have[x.id]){const l=await idbGet('rkpb:'+x.id);if(l&&l.buf)return l}
+ if(!zsOn())throw new Error('Foto ist nur auf dem anderen Gerät');let g;try{g=await zsReq('GET','ph/'+x.id)}catch(e){throw new Error(/404/.test(e.message)?'noch nicht am Server – das andere Gerät muss erst abgleichen':/400/.test(e.message)?'Server-Programm muss erst aktualisiert werden':e.message)}
+ const l={buf:await zsOpenBin(g.buf),type:'image/jpeg'};await idbSet('rkpb:'+x.id,l);RKPF.have[x.id]=1;RKPF.up[x.id]=1;await rkfSaveIdx();return l}
+/* Hochladen, was hier neu ist; am PC zusätzlich alles herunterladen, damit es auch ohne Internet da ist */
+async function rkfSync(){if(!IDB||!zsOn()||RKPF.busy||!navigator.onLine)return;RKPF.busy=true;let ch=false,err='';
+ try{const rids=new Set((S.rk||[]).map(r=>r.id));
+  if(rids.size){const gone=(S.rkf||[]).filter(x=>!rids.has(x.rid));if(gone.length){S.rkf=S.rkf.filter(x=>rids.has(x.rid));save();for(const x of gone){try{await zsReq('DELETE','ph/'+x.id)}catch(e){}try{await idbDel('rkpb:'+x.id)}catch(e){}delete RKPF.have[x.id];delete RKPF.up[x.id]}ch=true}}
+  for(const x of (S.rkf||[]).slice()){if(!RKPF.have[x.id]||RKPF.up[x.id])continue;const l=await idbGet('rkpb:'+x.id);if(!l||!l.buf){delete RKPF.have[x.id];continue}
+   try{await zsReq('PUT','ph/'+x.id,await zsSealBin(new Uint8Array(l.buf)));RKPF.up[x.id]=1;ch=true;await rkfSaveIdx()}catch(e){err=/400/.test(e.message)?'Der Server kann noch keine Fotos – bitte das Server-Programm einmal aktualisieren.':/409/.test(e.message)?'':e.message;break}}
+  let miss=0;if(!err)for(const x of (S.rkf||[]).slice()){if(RKPF.have[x.id])continue;if(IS_PHONE){continue}try{await rkfBlob(x);ch=true}catch(e){miss++;if(/aktualisiert/.test(e.message)){err='Der Server kann noch keine Fotos – bitte das Server-Programm einmal aktualisieren.';break}}}
+  RKPF.miss=miss}
+ catch(e){err=e.message||String(e)}
+ finally{RKPF.busy=false;const was=RKPF.err;RKPF.err=err;if(ch)await rkfSaveIdx();if(ch||was!==err)softRender()}}
 async function rkphShrink(file){const MAXPX=2000;let bmp=null;
  try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){try{bmp=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=URL.createObjectURL(file)})}catch(e2){}}
  if(!bmp)return{buf:await file.arrayBuffer(),type:file.type||'image/jpeg',ext:(/\.[a-z0-9]+$/i.exec(file.name)||['.jpg'])[0].toLowerCase()};
  const w0=bmp.width||bmp.naturalWidth,h0=bmp.height||bmp.naturalHeight,k=Math.min(1,MAXPX/Math.max(w0,h0));const c=document.createElement('canvas');c.width=Math.round(w0*k);c.height=Math.round(h0*k);
  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);if(bmp.close)bmp.close();
  const blob=await new Promise(res=>c.toBlob(res,'image/jpeg',0.86));return{buf:await blob.arrayBuffer(),type:'image/jpeg',ext:'.jpg'}}
+const rkfId=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);
 async function rkPhotos(r){if(!IDB){toast('Fotos speichern geht hier nicht (kein Gerätespeicher).',5000);return}
- let L=await rkphGet(r.id);const grid=h('div',{}),info=h('div',{class:'sm',style:'margin:8px 0'});let urls=[];
- const draw=()=>{urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
-  info.replaceChildren(L.length?h('b',{class:L.length>=2?'pos':'warn'},L.length+' Foto'+(L.length===1?'':'s')+' gespeichert'):h('span',{class:'mu'},'Noch keine Fotos.'),h('span',{class:'mu'},' · CCM will mindestens: 1× Problemstelle nah, 1× ganzer Artikel.'));
-  grid.replaceChildren(L.length?h('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px'},L.map((x,i)=>{const u=URL.createObjectURL(new Blob([x.buf],{type:x.type}));urls.push(u);
-   return h('div',{style:'position:relative'},h('img',{src:u,style:'width:100%;height:100px;object-fit:cover;border-radius:8px;display:block',onclick:()=>window.open(u,'_blank')}),h('div',{class:'sm mu',style:'text-align:center'},'Foto '+(i+1)),
-    h('button',{class:'btn sm',title:'Foto löschen',style:'position:absolute;top:4px;right:4px;padding:2px 8px',onclick:async()=>{L=L.filter(y=>y!==x);await rkphPut(r.id,L);draw()}},'✕'))})):'')};
+ const grid=h('div',{}),info=h('div',{class:'sm',style:'margin:8px 0'}),stat=h('div',{class:'sm',style:'margin-top:10px'});let urls=[],open=true;
+ const drawStat=()=>{const p=rkfPend();stat.replaceChildren(!zsOn()?h('span',{class:'mu'},'Die Fotos bleiben auf diesem Gerät (kein Server-Abgleich eingerichtet).'):RKPF.err?h('span',{class:'warn'},'⚠ '+RKPF.err):p?h('span',{class:'mu'},'⏳ '+p+' Foto'+(p>1?'s warten':' wartet')+' noch auf den Abgleich mit dem Server.'):h('span',{class:'pos'},'✓ Alle Fotos sind am Server und damit auf allen Geräten.'))};
+ const draw=()=>{urls.forEach(u=>URL.revokeObjectURL(u));urls=[];const L=rkfOf(r);
+  info.replaceChildren(L.length?h('b',{class:L.length>=2?'pos':'warn'},L.length+' Foto'+(L.length===1?'':'s')):h('span',{class:'mu'},'Noch keine Fotos.'),h('span',{class:'mu'},' · CCM will mindestens: 1× Problemstelle nah, 1× ganzer Artikel.'));
+  grid.replaceChildren(L.length?h('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px'},L.map((x,i)=>{
+   const box=h('div',{style:'width:100%;height:100px;border-radius:8px;background:var(--th);display:flex;align-items:center;justify-content:center;font-size:11px;text-align:center;padding:4px;overflow:hidden'},'lädt …');
+   rkfBlob(x).then(l=>{if(!open)return;const u=URL.createObjectURL(new Blob([l.buf],{type:l.type}));urls.push(u);box.replaceChildren(h('img',{src:u,style:'width:100%;height:100px;object-fit:cover;display:block;cursor:pointer',onclick:()=>window.open(u,'_blank')}));box.style.padding='0'}).catch(e=>{box.textContent=e.message||'nicht ladbar'});
+   return h('div',{style:'position:relative'},box,h('div',{class:'sm mu',style:'text-align:center'},'Foto '+(i+1)+(RKPF.have[x.id]&&!RKPF.up[x.id]&&zsOn()?' ⏳':'')),
+    h('button',{class:'btn sm',title:'Foto löschen',style:'position:absolute;top:4px;right:4px;padding:2px 8px',onclick:async()=>{S.rkf=(S.rkf||[]).filter(y=>y.id!==x.id);save();try{await idbDel('rkpb:'+x.id)}catch(e){}delete RKPF.have[x.id];delete RKPF.up[x.id];rkfSaveIdx();if(zsOn())zsReq('DELETE','ph/'+x.id).catch(()=>{});draw()}},'✕'))})):'');drawStat()};
  const add=async fl=>{const fs=[...fl].filter(f=>/^image\//.test(f.type)||/\.(heic|heif|jpe?g|png)$/i.test(f.name)).sort((a,b)=>natCmp(a.name,b.name));if(!fs.length)return;
   info.replaceChildren(h('span',{class:'mu'},'Speichere …'));
-  try{for(const f of fs){const s=await rkphShrink(f);L=L.concat({id:uid('p'),buf:s.buf,type:s.type,ext:s.ext,t:Date.now()})}await rkphPut(r.id,L)}catch(e){toast('Foto ließ sich nicht speichern: '+(e.message||e),6000);L=await rkphGet(r.id)}draw()};
+  try{for(const f of fs){const s=await rkphShrink(f);const id=rkfId();await idbSet('rkpb:'+id,{buf:s.buf,type:s.type});RKPF.have[id]=1;S.rkf=(S.rkf||[]).concat({id,rid:r.id,t:Date.now(),n:s.buf.byteLength,ext:s.ext})}await rkfSaveIdx();save()}catch(e){toast('Foto ließ sich nicht speichern: '+(e.message||e),6000)}
+  draw();rkfSync().then(()=>{if(open)draw()})};
  const cam=h('input',{type:'file',accept:'image/*',style:'display:none',onchange:e=>{add(e.target.files);e.target.value=''}});cam.setAttribute('capture','environment');
  const gal=h('input',{type:'file',accept:'image/*,.heic,.HEIC',multiple:true,style:'display:none',onchange:e=>{add(e.target.files);e.target.value=''}});
  draw();
  openDlg('📷 Fotos – '+rkShort(r),h('div',{},h('div',{class:'mu sm'},[r.kunde||'Lager',r.lieferant,fd(r.datum)].filter(Boolean).join(' · ')),
-   h('div',{class:'row',style:'gap:8px;margin-top:10px'},h('button',{class:'btn pri',style:'flex:1;padding:14px 10px;font-size:16px',onclick:()=>cam.click()},'📷 Foto aufnehmen'),h('button',{class:'btn',style:'padding:14px 10px',onclick:()=>gal.click()},'🖼 Aus Galerie')),cam,gal,info,grid,
-   h('div',{class:'sm mu',style:'margin-top:10px'},'Die Fotos bleiben auf diesem Gerät. Beim „CCM-Claim erstellen“ auf diesem Gerät sind sie automatisch bei der richtigen Position dabei.')),
-  [L.length?h('button',{class:'btn',onclick:async()=>{if(!confirm('Alle Fotos dieser Reklamation löschen?'))return;L=[];await rkphPut(r.id,L);draw()}},'Alle löschen'):null,h('span',{class:'grow'}),h('button',{class:'btn pri',onclick:()=>{urls.forEach(u=>URL.revokeObjectURL(u));document.getElementById('dlg').close();softRender()}},'Fertig')].filter(Boolean))}
-/* Gespeicherte Fotos in den Claim-Dialog laden */
-async function rkphForClaim(all){const out=[];for(const r of all){if(!rkphN(r))continue;const st=await rkphGet(r.id);st.forEach((x,i)=>{const f=new File([x.buf],'App_'+String(i+1).padStart(2,'0')+(x.ext||'.jpg'),{type:x.type||'image/jpeg'});out.push({f,url:/jpe?g|png/.test(x.type||'')?URL.createObjectURL(f):'',pos:0,rid:r.id})})}return out}
+   h('div',{class:'row',style:'gap:8px;margin-top:10px'},h('button',{class:'btn pri',style:'flex:1;padding:14px 10px;font-size:16px',onclick:()=>cam.click()},IS_PHONE?'📷 Foto aufnehmen':'📷 Foto / Datei'),h('button',{class:'btn',style:'padding:14px 10px',onclick:()=>gal.click()},IS_PHONE?'🖼 Aus Galerie':'🖼 Mehrere Dateien')),cam,gal,info,grid,stat),
+  [h('button',{class:'btn',onclick:async()=>{const L=rkfOf(r);if(!L.length||!confirm('Alle '+L.length+' Fotos dieser Reklamation löschen – auf allen Geräten?'))return;S.rkf=(S.rkf||[]).filter(y=>y.rid!==r.id);save();for(const x of L){try{await idbDel('rkpb:'+x.id)}catch(e){}delete RKPF.have[x.id];delete RKPF.up[x.id];if(zsOn())zsReq('DELETE','ph/'+x.id).catch(()=>{})}rkfSaveIdx();draw()}},'Alle löschen'),h('span',{class:'grow'}),h('button',{class:'btn pri',onclick:()=>{open=false;urls.forEach(u=>URL.revokeObjectURL(u));document.getElementById('dlg').close();softRender()}},'Fertig')])}
+/* Gespeicherte Fotos in den Claim-Dialog laden (holt fehlende vom Server) */
+async function rkphForClaim(all){const out=[];let miss=0;for(const r of all){const L=rkfOf(r);for(let i=0;i<L.length;i++){const x=L[i];try{const l=await rkfBlob(x);const f=new File([l.buf],'App_'+String(i+1).padStart(2,'0')+(x.ext||'.jpg'),{type:l.type||'image/jpeg'});out.push({f,url:/jpe?g|png/.test(l.type||'')?URL.createObjectURL(f):'',pos:0,rid:r.id})}catch(e){miss++}}}
+ if(miss)toast(miss+' Foto'+(miss>1?'s konnten':' konnte')+' nicht geladen werden (noch nicht am Server oder kein Internet).',7000);return out}
 
 /* ===== Reklamation → Bestellung (Ersatz bestellen) ===== */
 function rkOrder(r){if(DRAFT&&(DRAFT.lines.length||DRAFT.kunde)&&!confirm('Es gibt schon eine angefangene Bestellung. Verwerfen und eine neue für diese Reklamation beginnen?'))return;
@@ -5247,7 +5277,7 @@ async function zsSync(manual){if(!zsOn())return;if(ZS.busy){ZS.again=true;return
    else if(shJ(merged)!==shJ(local)){shApply(merged);await saveNowLocal();changed=true}
    ZS.base={ver,state:merged};if(IDB)try{await idbSet('zsBase',ZS.base)}catch(e){}
    break}
-  await zsArt();
+  await zsArt();if(typeof rkfSync==='function')rkfSync();
   ZS.last=new Date();ZS.state='ok';ZS.err='';if(IDB)try{await idbSet('zsLast',ZS.last.toISOString())}catch(e){}
   if(changed){softRender();if(!IS_PHONE&&typeof shSoon==='function')shSoon();if(manual)toast('Abgeglichen – neue Daten übernommen')}else if(manual)toast('Abgeglichen – alles aktuell');
   if(conf)toast(conf+' Eintrag'+(conf>1?'e wurden':' wurde')+' gleichzeitig an zwei Geräten geändert – es gilt die Fassung von diesem Gerät.',8000);

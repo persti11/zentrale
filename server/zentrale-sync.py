@@ -12,6 +12,10 @@ Endpunkte (beliebiges Präfix davor erlaubt, z. B. /zentrale-sync/v1/state):
   GET       /v1/snaps          -> Liste der Sicherungen (JSON)
   GET       /v1/snap/<kennung> -> eine Sicherung (verschlüsselt wie der Stand)
 
+  GET/PUT/DELETE /v1/ph/<kennung> -> ein Foto zu einer Reklamation (verschlüsselt)
+
+Fotos werden nach ZS_PH_DAYS Tagen (Standard 180) automatisch entfernt.
+
 Sicherungen: nach jeder Änderung des Stands wird eine Kopie für die laufende Stunde
 abgelegt. Aufgehoben werden die Stunden-Stände der letzten 24 Stunden und je Tag der
 letzte Stand der vergangenen 14 Tage. Auch die Sicherungen sind nur Datensalat.
@@ -32,6 +36,10 @@ BOX_RE = re.compile(r"^[0-9a-f]{64}$")
 SNAP_RE = re.compile(r"^/(?:[A-Za-z0-9._-]+/)*v1/snap/(\d{4}-\d{2}-\d{2}_\d{2})/?$")
 SNAPS_RE = re.compile(r"^/(?:[A-Za-z0-9._-]+/)*v1/snaps/?$")
 SNAP_FILE = re.compile(r"^state-(\d{4}-\d{2}-\d{2}_\d{2})\.bin$")
+PH_RE = re.compile(r"^/(?:[A-Za-z0-9._-]+/)*v1/ph/([a-z0-9]{8,40})/?$")
+PH_MAX_BYTES = int(os.environ.get("ZS_PH_MAX_BYTES", str(12 * 1024 * 1024)))   # je Foto
+PH_MAX_COUNT = int(os.environ.get("ZS_PH_MAX_COUNT", "4000"))                  # je Postfach
+PH_DAYS = int(os.environ.get("ZS_PH_DAYS", "180"))
 KEEP_HOURS = int(os.environ.get("ZS_KEEP_HOURS", "24"))
 KEEP_DAYS = int(os.environ.get("ZS_KEEP_DAYS", "14"))
 LOCK = threading.Lock()
@@ -92,7 +100,7 @@ def read_ver(box, doc):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "zentrale-sync/2"
+    server_version = "zentrale-sync/3"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):  # nur Fehler ins Journal
@@ -100,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, PUT, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, PUT, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "X-Box, X-If-Ver, Content-Type")
         self.send_header("Access-Control-Expose-Headers", "X-Ver")
         self.send_header("Access-Control-Max-Age", "86400")
@@ -132,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.split("?")[0].rstrip("/").endswith("/ping") or self.path in ("/ping", "/"):
-            return self.reply(200, b"zentrale-sync ok 2", ctype="text/plain")
+            return self.reply(200, b"zentrale-sync ok 3", ctype="text/plain")
         path = self.path.split("?")[0]
         box0 = (self.headers.get("X-Box") or "").strip().lower()
         if BOX_RE.match(box0) and SNAPS_RE.match(path):
@@ -145,6 +153,13 @@ class Handler(BaseHTTPRequestHandler):
                         if m:
                             out.append({"id": m.group(1), "n": os.path.getsize(os.path.join(sd, x))})
             return self.reply(200, json.dumps(out).encode(), ctype="application/json")
+        mp = PH_RE.match(path)
+        if BOX_RE.match(box0) and mp:
+            try:
+                with open(os.path.join(box_dir(box0), "ph", mp.group(1) + ".bin"), "rb") as f:
+                    return self.reply(200, f.read())
+            except FileNotFoundError:
+                return self.reply(404, b"not found", ctype="text/plain")
         ms = SNAP_RE.match(path)
         if BOX_RE.match(box0) and ms:
             try:
@@ -166,7 +181,55 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, b"", ver=0)
         self.reply(200, body, ver=ver)
 
+    def do_DELETE(self):
+        box0 = (self.headers.get("X-Box") or "").strip().lower()
+        mp = PH_RE.match(self.path.split("?")[0])
+        if not (BOX_RE.match(box0) and mp):
+            return self.reply(400, b"bad request", ctype="text/plain")
+        try:
+            os.remove(os.path.join(box_dir(box0), "ph", mp.group(1) + ".bin"))
+        except FileNotFoundError:
+            pass
+        self.reply(200, b"")
+
+    def put_photo(self, box, pid):
+        try:
+            n = int(self.headers.get("Content-Length") or "-1")
+        except ValueError:
+            n = -1
+        if n < 1 or n > PH_MAX_BYTES:
+            return self.reply(413, b"too large", ctype="text/plain")
+        body = self.rfile.read(n)
+        if len(body) != n:
+            return self.reply(400, b"short body", ctype="text/plain")
+        d = box_dir(box)
+        if not os.path.isdir(d):  # Fotos nur in ein Postfach, das es schon gibt
+            return self.reply(409, b"unknown box", ctype="text/plain")
+        pd = os.path.join(d, "ph")
+        with LOCK:
+            os.makedirs(pd, mode=0o700, exist_ok=True)
+            names = os.listdir(pd)
+            old = time.time() - PH_DAYS * 86400
+            for x in names:
+                fp = os.path.join(pd, x)
+                try:
+                    if os.path.getmtime(fp) < old:
+                        os.remove(fp)
+                except OSError:
+                    pass
+            if len(names) >= PH_MAX_COUNT and pid + ".bin" not in names:
+                return self.reply(507, b"too many photos", ctype="text/plain")
+            tmp = os.path.join(pd, pid + ".tmp")
+            with open(tmp, "wb") as f:
+                f.write(body)
+            os.replace(tmp, os.path.join(pd, pid + ".bin"))
+        self.reply(200, b"")
+
     def do_PUT(self):
+        box0 = (self.headers.get("X-Box") or "").strip().lower()
+        mp = PH_RE.match(self.path.split("?")[0])
+        if BOX_RE.match(box0) and mp:
+            return self.put_photo(box0, mp.group(1))
         box, doc = self.target()
         if not box:
             return self.reply(400, b"bad request", ctype="text/plain")
