@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261217155729';
+const APP_VER='20261217160049';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -5510,17 +5510,31 @@ function rkExport(key){const sup=RKX_SUP[key];const all=(S.rk||[]).filter(r=>rkS
  const sel=new Set(all.filter(r=>r.status==='Noch nicht eingeschickt').map(r=>r.id));const date=h('input',{type:'date',value:todayISO()});
  const zur=h('select',{},h('option',{value:'JA'},'JA'),h('option',{value:'NEIN'},'NEIN'));
  let photos=[];const PER=h('select',{},[0,1,2,3,4,5,6,7,8].map(n=>h('option',{value:n,selected:n===0},n?'immer '+n+' Foto'+(n>1?'s':'')+' pro Artikel':'unterschiedlich viele pro Artikel')));PER.onchange=()=>{autoAssign();drawPh()};
- const list=h('div',{}),ph=h('div',{}),out=h('div',{});
+ const list=h('div',{}),ph=h('div',{}),out=h('div',{}),pv=h('div',{});const live={};let pvOpen=true;
+ const drawPv=()=>{const L=chosen();if(!L.length){pv.replaceChildren();return}const per=key==='ccm'?20:11;
+  const th=(t,s)=>h('th',{style:'border:1px solid #999;padding:3px 6px;font-size:11px;white-space:nowrap;'+(s||'')},t),td=(t,s)=>h('td',{style:'border:1px solid #bbb;padding:3px 6px;font-size:12px;white-space:nowrap;'+(s||'')},t);
+  const red='background:#e00000;color:#fff',grey='background:#d9d9d9;color:#000';
+  const head=key==='ccm'?h('thead',{},h('tr',{},th(''),th('Notwendig',red),th('Notwendig',red),th('Notwendig',red),th('',grey),th('Notwendig',red),th('Notwendig',red),th('Notwendig',red),th('')),
+    h('tr',{},th('Pos Nr'),th('Artikelnummer oder Barcode (Foto)'),th('Artikelbeschreibung'),th('Grund der Reklamation'),th('Claim reason',grey),th('Kaufdatum des Kunden'),th('Datum der Reklamation'),th('Anzahl'),th('Seriennummer'))):
+   h('thead',{},h('tr',{},th('Artikel',grey),th('Artikelnummer',grey),th('Ausführung',grey),th('Menge',grey),th('Abgelehnte Ware zurück',grey),th('Begründung',grey),th('Kunde',grey)));
+  const body=h('tbody',{},L.map((r,i)=>{const t=(live[r.id]!==undefined?live[r.id].trim():'')||rkShort(r);const sep=i&&i%per===0?'border-top:3px double #000;':'';
+   return key==='ccm'?h('tr',{},td(String(i%per+1),'text-align:center;font-weight:700;'+sep),td('',sep),td(t,'text-align:center;font-weight:700;color:#e00000;'+sep+(t.length>RK_MAX?'background:#ffe0e0;':'')),td(rkGrund(r),'text-align:center;'+sep),td((RK_GR.find(g=>g[0]===rkGrund(r))||['','Other'])[1],'text-align:center;'+grey+';'+sep),
+     td(dShort(r.kaufdatum)||'–','text-align:center;'+sep+(r.kaufdatum?'':'background:#ffe0e0;')),td(dShort(date.value),'text-align:center;'+sep),td(String(r.menge||1),'text-align:center;'+sep),td(r.serien||'',sep)):
+    h('tr',{},td(r.artikel||'',sep),td(r.artnr||'',sep),td(warVar(r),sep),td(String(Number(r.menge)||1),'text-align:center;'+sep),td(zur.value,'text-align:center;'+sep),td(r.fehler||rkGrund(r),sep),td(r.kunde||'Lager',sep))}));
+  const files=Math.ceil(L.length/per);
+  pv.replaceChildren(h('details',{open:pvOpen,style:'margin-top:12px',ontoggle:e=>{pvOpen=e.currentTarget.open}},h('summary',{style:'cursor:pointer;font-weight:700'},'👁 Vorschau – so steht es im '+sup+'-Formular'),
+   h('div',{class:'sm mu',style:'margin:4px 0'},'Datum im Formular: '+fd(date.value)+(files>1?' · '+files+' Dateien (Trennung an der Doppellinie)':'')+(key==='ccm'?' · rot hinterlegt = fehlt oder zu lang':'')),
+   h('div',{style:'overflow:auto;max-height:36vh;background:#fff;color:#000;border:1px solid #999;border-radius:6px'},h('table',{style:'border-collapse:collapse;width:100%;background:#fff;color:#000'},head,body))))};
  const chosen=()=>all.filter(r=>sel.has(r.id));
  const mkPh=f=>({f,url:/\.(heic|heif)$/i.test(f.name)?'':URL.createObjectURL(f),pos:0});const isImg=f=>/^image\//.test(f.type)||/\.(heic|heif|jpe?g|png)$/i.test(f.name);
  const autoAssign=()=>{const L=chosen(),k=Number(PER.value);if(!k)return;photos.forEach((p,i)=>{const pos=Math.floor(i/k)+1;p.pos=pos<=L.length?pos:0})};
  const drawList=()=>{list.replaceChildren(h('div',{class:'tw',style:'max-height:30vh'},h('table',{class:'t'},h('thead',{},h('tr',{},h('th',{},''),h('th',{},'Pos'),h('th',{},'Datum'),h('th',{},'Artikel'),h('th',{},key==='ccm'?'Grund (CCM)':'Begründung'),h('th',{},'Kunde'),h('th',{},'Status'))),
   h('tbody',{},(()=>{let pos=0;return all.map(r=>{const on=sel.has(r.id);if(on)pos++;return h('tr',{class:on?'':'closed'},h('td',{},h('input',{type:'checkbox',checked:on,onchange:e=>{const before=chosen().map(x=>x.id);e.target.checked?sel.add(r.id):sel.delete(r.id);const now=chosen().map(x=>x.id);photos.forEach(p=>{if(p.rid)p.pos=now.indexOf(p.rid)+1;else if(p.pos)p.pos=now.indexOf(before[p.pos-1])+1});autoAssign();drawList();drawPh()}})),
    h('td',{},on?h('b',{},String(pos)):''),h('td',{},fd(r.datum)),h('td',{},key==='ccm'?(()=>{const cnt=h('span',{class:'sm mu'});const upd=v=>{cnt.textContent=' '+v.length+'/'+RK_MAX+(v.length>RK_MAX?' – zu lang!':'');cnt.style.color=v.length>RK_MAX?'#c62828':''};
-   const i=h('input',{value:rkShort(r),style:'width:230px',title:'Text fürs CCM-Formular – kurz halten, damit es in die Zeile passt',oninput:e=>{upd(e.target.value)},onchange:e=>{const v=e.target.value.trim();r.kurz=(v&&v!==rkAuto(r))?v:'';save()}});upd(i.value);
+   const i=h('input',{value:rkShort(r),style:'width:230px',title:'Text fürs CCM-Formular – kurz halten, damit es in die Zeile passt',oninput:e=>{upd(e.target.value);live[r.id]=e.target.value;drawPv()},onchange:e=>{const v=e.target.value.trim();r.kurz=(v&&v!==rkAuto(r))?v:'';delete live[r.id];save();drawPv()}});upd(i.value);
    return h('div',{},i,(r.kurz||'').trim()&&rkShort(r)!==rkAuto(r)?h('button',{class:'btn sm',style:'margin-left:4px;padding:2px 7px',title:'Eigenen Text verwerfen und wieder automatisch bilden: '+rkAuto(r),onclick:()=>{r.kurz='';save();drawList();drawPh()}},'↺'):null,cnt,h('div',{class:'sm mu'},rkDesc(r)+(r.artnr?' · Nr. '+r.artnr:'')))})():[rkDesc(r),r.artnr?h('div',{class:'sm mu'},'Nr. '+r.artnr):null]),h('td',{class:'sm'},key==='ccm'?rkGrund(r):(r.fehler||'')),h('td',{class:'sm'},r.kunde||'Lager'),h('td',{class:'sm'},r.status))})})()))),
-  key==='ccm'&&all.some(r=>(r.kurz||'').trim()&&rkShort(r)!==rkAuto(r))?h('div',{class:'row sm',style:'margin-top:6px;gap:8px'},h('span',{class:'warn'},all.filter(r=>(r.kurz||'').trim()&&rkShort(r)!==rkAuto(r)).length+' Bezeichnung(en) sind von Hand geändert.'),h('button',{class:'btn sm',onclick:()=>{all.forEach(r=>{r.kurz=''});save();drawList();drawPh()}},'↺ Alle wieder automatisch bilden')):null,
-  h('div',{class:'sm mu',style:'margin-top:4px'},chosen().length+' ausgewählt'+(chosen().length>(key==='ccm'?20:11)?' – passt nicht auf ein Formular, es werden '+Math.ceil(chosen().length/(key==='ccm'?20:11))+' Dateien erstellt.':'')))};
+  key==='ccm'&&all.some(r=>(r.kurz||'').trim()&&rkShort(r)!==rkAuto(r))?h('div',{class:'row sm',style:'margin-top:6px;gap:8px'},h('span',{class:'warn'},all.filter(r=>(r.kurz||'').trim()&&rkShort(r)!==rkAuto(r)).length+' Bezeichnung(en) sind von Hand geändert.'),h('button',{class:'btn sm',onclick:()=>{all.forEach(r=>{r.kurz=''});save();drawList();drawPh()}},'↺ Alle wieder automatisch bilden')):'',
+  h('div',{class:'sm mu',style:'margin-top:4px'},chosen().length+' ausgewählt'+(chosen().length>(key==='ccm'?20:11)?' – passt nicht auf ein Formular, es werden '+Math.ceil(chosen().length/(key==='ccm'?20:11))+' Dateien erstellt.':'')));drawPv()};date.addEventListener('change',()=>drawPv());zur.addEventListener('change',()=>drawPv());
  const drawPh=()=>{if(key!=='ccm'){ph.replaceChildren();return}const L=chosen();
   const inp=h('input',{type:'file',multiple:true,accept:'image/*,.heic,.HEIC',style:'display:none',onchange:e=>{const fs=[...e.target.files].sort((a,b)=>natCmp(a.name,b.name));photos=photos.concat(fs.map(f=>({f,url:/\.(heic|heif)$/i.test(f.name)?'':URL.createObjectURL(f),pos:0})));autoAssign();drawPh();e.target.value=''}});
   const drop=h('div',{style:'border:2px dashed var(--bd);border-radius:10px;padding:14px;text-align:center;cursor:pointer',onclick:()=>inp.click(),
@@ -5565,7 +5579,7 @@ function rkExport(key){const sup=RKX_SUP[key];const all=(S.rk||[]).filter(r=>rkS
  drawList();drawPh();
  if(key==='ccm')rkphForClaim(all).then(st=>{if(!st.length)return;const now=chosen().map(x=>x.id);st.forEach(p=>{p.pos=now.indexOf(p.rid)+1});photos=st.concat(photos);drawPh()});
  openDlg(sup+'-Reklamation erstellen',h('div',{},h('div',{class:'row',style:'margin-bottom:8px'},lab('Datum der Reklamation',date),key==='war'?lab('Abgelehnte Ware zurück?',zur):null,
-   h('div',{class:'sm mu',style:'flex:1'},'Angehakt sind alle „Noch nicht eingeschickt“. Die Datei ist die Original-Vorlage von '+sup+', nur ausgefüllt.')),list,ph,out),
+   h('div',{class:'sm mu',style:'flex:1'},'Angehakt sind alle „Noch nicht eingeschickt“. Die Datei ist die Original-Vorlage von '+sup+', nur ausgefüllt.')),list,pv,ph,out),
   [h('button',{class:'btn',onclick:()=>document.getElementById('dlg').close()},'Schließen'),h('span',{class:'grow'}),
    key==='ccm'?h('button',{class:'btn',onclick:()=>go(false)},'Nur Excel'):null,key==='ccm'?h('button',{class:'btn pri',onclick:()=>go(true)},'Excel + Fotos als ZIP'):h('button',{class:'btn pri',onclick:()=>go(false)},'Excel erstellen')].filter(Boolean))}
 /* Foto-Checkliste fürs Handy: Reihenfolge, in der fotografiert wird */
