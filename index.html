@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261217145217';
+const APP_VER='20261217150245';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -5444,12 +5444,13 @@ function rkExport(key){const sup=RKX_SUP[key];const all=(S.rk||[]).filter(r=>rkS
  if(!all.length){toast('Keine Reklamationen für '+sup+'.');return}
  const sel=new Set(all.filter(r=>r.status==='Noch nicht eingeschickt').map(r=>r.id));const date=h('input',{type:'date',value:todayISO()});
  const zur=h('select',{},h('option',{value:'JA'},'JA'),h('option',{value:'NEIN'},'NEIN'));
- let photos=[];const PER=h('select',{},[1,2,3,4].map(n=>h('option',{value:n,selected:n===2},n+' Fotos pro Artikel')));
+ let photos=[];const PER=h('select',{},[0,1,2,3,4,5,6,7,8].map(n=>h('option',{value:n,selected:n===0},n?'immer '+n+' Foto'+(n>1?'s':'')+' pro Artikel':'unterschiedlich viele pro Artikel')));PER.onchange=()=>{autoAssign();drawPh()};
  const list=h('div',{}),ph=h('div',{}),out=h('div',{});
  const chosen=()=>all.filter(r=>sel.has(r.id));
- const autoAssign=()=>{const L=chosen(),k=Number(PER.value);photos.forEach((p,i)=>{const pos=Math.floor(i/k)+1;p.pos=pos<=L.length?pos:0})};
+ const mkPh=f=>({f,url:/\.(heic|heif)$/i.test(f.name)?'':URL.createObjectURL(f),pos:0});const isImg=f=>/^image\//.test(f.type)||/\.(heic|heif|jpe?g|png)$/i.test(f.name);
+ const autoAssign=()=>{const L=chosen(),k=Number(PER.value);if(!k)return;photos.forEach((p,i)=>{const pos=Math.floor(i/k)+1;p.pos=pos<=L.length?pos:0})};
  const drawList=()=>{list.replaceChildren(h('div',{class:'tw',style:'max-height:30vh'},h('table',{class:'t'},h('thead',{},h('tr',{},h('th',{},''),h('th',{},'Pos'),h('th',{},'Datum'),h('th',{},'Artikel'),h('th',{},key==='ccm'?'Grund (CCM)':'Begründung'),h('th',{},'Kunde'),h('th',{},'Status'))),
-  h('tbody',{},(()=>{let pos=0;return all.map(r=>{const on=sel.has(r.id);if(on)pos++;return h('tr',{class:on?'':'closed'},h('td',{},h('input',{type:'checkbox',checked:on,onchange:e=>{e.target.checked?sel.add(r.id):sel.delete(r.id);autoAssign();drawList();drawPh()}})),
+  h('tbody',{},(()=>{let pos=0;return all.map(r=>{const on=sel.has(r.id);if(on)pos++;return h('tr',{class:on?'':'closed'},h('td',{},h('input',{type:'checkbox',checked:on,onchange:e=>{const before=chosen().map(x=>x.id);e.target.checked?sel.add(r.id):sel.delete(r.id);const now=chosen().map(x=>x.id);photos.forEach(p=>{if(p.pos)p.pos=now.indexOf(before[p.pos-1])+1});autoAssign();drawList();drawPh()}})),
    h('td',{},on?h('b',{},String(pos)):''),h('td',{},fd(r.datum)),h('td',{},key==='ccm'?(()=>{const cnt=h('span',{class:'sm mu'});const upd=v=>{cnt.textContent=' '+v.length+'/'+RK_MAX+(v.length>RK_MAX?' – zu lang!':'');cnt.style.color=v.length>RK_MAX?'#c62828':''};
    const i=h('input',{value:rkShort(r),style:'width:230px',title:'Text fürs CCM-Formular – kurz halten, damit es in die Zeile passt',oninput:e=>{upd(e.target.value)},onchange:e=>{const v=e.target.value.trim();r.kurz=(v&&v!==rkAuto(r))?v:'';save()}});upd(i.value);
    return h('div',{},i,cnt,h('div',{class:'sm mu'},rkDesc(r)+(r.artnr?' · Nr. '+r.artnr:'')))})():[rkDesc(r),r.artnr?h('div',{class:'sm mu'},'Nr. '+r.artnr):null]),h('td',{class:'sm'},key==='ccm'?rkGrund(r):(r.fehler||'')),h('td',{class:'sm'},r.kunde||'Lager'),h('td',{class:'sm'},r.status))})})()))),
@@ -5458,9 +5459,13 @@ function rkExport(key){const sup=RKX_SUP[key];const all=(S.rk||[]).filter(r=>rkS
   const inp=h('input',{type:'file',multiple:true,accept:'image/*,.heic,.HEIC',style:'display:none',onchange:e=>{const fs=[...e.target.files].sort((a,b)=>natCmp(a.name,b.name));photos=photos.concat(fs.map(f=>({f,url:/\.(heic|heif)$/i.test(f.name)?'':URL.createObjectURL(f),pos:0})));autoAssign();drawPh();e.target.value=''}});
   const drop=h('div',{style:'border:2px dashed var(--bd);border-radius:10px;padding:14px;text-align:center;cursor:pointer',onclick:()=>inp.click(),
    ondragover:e=>{e.preventDefault()},ondrop:e=>{e.preventDefault();const fs=[...e.dataTransfer.files].filter(f=>/^image\//.test(f.type)||/\.(heic|heif|jpe?g|png)$/i.test(f.name)).sort((a,b)=>natCmp(a.name,b.name));photos=photos.concat(fs.map(f=>({f,url:/\.(heic|heif)$/i.test(f.name)?'':URL.createObjectURL(f),pos:0})));autoAssign();drawPh()}},
-   h('b',{},'📷 Fotos hier hineinziehen oder klicken'),h('div',{class:'sm mu'},'In der Reihenfolge fotografieren wie die Pos-Liste oben – die Zentrale ordnet dann automatisch zu (nach Dateiname IMG_…, also Aufnahmereihenfolge).'));
+   h('b',{},'📷 Fotos hier hineinziehen oder klicken'),h('div',{class:'sm mu'},Number(PER.value)?'In der Reihenfolge fotografieren wie die Pos-Liste oben – die Zentrale ordnet dann automatisch zu (nach Dateiname IMG_…, also Aufnahmereihenfolge).':'Alle auf einmal: die Fotos kommen ohne Zuordnung herein und werden unten je Foto einer Position zugeteilt. Einfacher: oben bei jeder Position „＋ Fotos“.'));
+  const perPos=h('div',{style:'border:1px solid var(--bd);border-radius:10px;margin-bottom:10px'},L.map((r,j)=>{const n=photos.filter(p=>p.pos===j+1).length;
+   const fi=h('input',{type:'file',multiple:true,accept:'image/*,.heic,.HEIC',style:'display:none',onchange:e=>{const fs=[...e.target.files].filter(isImg).sort((a,b)=>natCmp(a.name,b.name));photos=photos.concat(fs.map(f=>Object.assign(mkPh(f),{pos:j+1})));drawPh();e.target.value=''}});
+   return h('div',{class:'row',style:'padding:7px 10px;gap:8px;'+(j?'border-top:1px solid var(--bd)':'')},h('b',{},'Pos '+(j+1)),h('span',{class:'sm',style:'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},rkShort(r)+(r.kunde?' · '+r.kunde:'')),
+    h('span',{class:'sm '+(n>=2?'pos':'warn')},n+' Foto'+(n===1?'':'s')),n?h('button',{class:'btn sm',title:'Fotos dieser Position entfernen',onclick:()=>{photos=photos.filter(p=>p.pos!==j+1);drawPh()}},'✕'):null,h('button',{class:'btn sm pri',onclick:()=>fi.click()},'＋ Fotos'),fi)}));
   const k=Number(PER.value);const lbl=(p,i)=>{const same=photos.filter(q=>q.pos===p.pos);const n=same.indexOf(p)+1;return 'Foto '+n};
-  ph.replaceChildren(h('h3',{style:'margin:14px 0 6px'},'Fotos (CCM will pro Artikel: 1× Problemstelle, 1× ganzes Produkt)'),h('div',{class:'row',style:'margin-bottom:8px'},PER,h('button',{class:'btn sm',onclick:()=>{autoAssign();drawPh()}},'Neu automatisch zuordnen'),photos.length?h('button',{class:'btn sm',onclick:()=>{photos=[];drawPh()}},'Alle Fotos entfernen'):null,h('span',{class:'sm mu'},photos.length+' Fotos')),inp,drop,
+  ph.replaceChildren(h('h3',{style:'margin:14px 0 6px'},'Fotos (CCM will pro Artikel mindestens: 1× Problemstelle, 1× ganzes Produkt)'),h('div',{class:'sm mu',style:'margin-bottom:6px'},'Bei jeder Position auf „＋ Fotos“ tippen und alle Fotos von diesem Artikel auswählen – so viele wie nötig.'),perPos,h('div',{class:'row',style:'margin-bottom:8px'},PER,Number(PER.value)?h('button',{class:'btn sm',onclick:()=>{autoAssign();drawPh()}},'Neu automatisch zuordnen'):null,photos.length?h('button',{class:'btn sm',onclick:()=>{photos=[];drawPh()}},'Alle Fotos entfernen'):null,h('span',{class:'sm mu'},photos.length+' Fotos')),inp,drop,
    photos.length?h('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px'},photos.map((p,i)=>h('div',{class:'card',style:'padding:6px;margin:0;'+(p.pos?'':'opacity:.45')},
     p.url?h('img',{src:p.url,style:'width:100%;height:100px;object-fit:cover;border-radius:6px'}):h('div',{style:'height:100px;display:flex;align-items:center;justify-content:center;background:var(--th);border-radius:6px;font-size:11px'},'HEIC – keine Vorschau'),
     h('div',{class:'sm',style:'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},p.f.name),
