@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261217154559';
+const APP_VER='20261217155228';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -5490,7 +5490,7 @@ const rkAuto=r=>{const art=String(r.artikel||''),gr=String(r.groesse||'');let s=
 const rkShort=r=>(r.kurz||'').trim()||rkAuto(r);
 const rkGrund=r=>r.grund||(RK_GR.find(([g])=>N(r.fehler||'').includes(N(g)))||['Sonstiges'])[0];
 function ccmXlsx(L,date){return xlsxFrom('ccm',x=>{x=xSet(x,'F9',xSerial(date));
- L.forEach((r,i)=>{const row=23+i;x=xSet(x,'C'+row,r.artnr||'');x=xSet(x,'D'+row,rkShort(r));x=xSet(x,'E'+row,rkGrund(r));
+ L.forEach((r,i)=>{const row=23+i;x=xSet(x,'D'+row,rkShort(r));x=xSet(x,'E'+row,rkGrund(r));
   x=xSet(x,'G'+row,dShort(r.kaufdatum));x=xSet(x,'H'+row,dShort(date));x=xSet(x,'I'+row,String(r.menge||1));x=xSet(x,'J'+row,r.serien||'')});return x})}
 /* Warrior Spalte C: nur „70 W28 LFT“ */
 const warVar=r=>{const t=' '+[r.artikel,r.groesse].filter(Boolean).join(' ')+' ';
