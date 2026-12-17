@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261217155538';
+const APP_VER='20261217155729';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -5473,7 +5473,7 @@ const rkAuto=r=>{const art=String(r.artikel||''),gr=String(r.groesse||'');let s=
  if(isStick&&!flex)s=s.replace(/[\s,](\d{2,3})(?=\s*,|\s*$)/,(m,a)=>{flex=a;return ' '});
  s=s.replace(/\b(farbe|größe|groesse|grösse|size|gr\.|weite|fit|länge|laenge)\s*:?\s*/gi,' ').replace(/\s\/\s|\s-\s/g,' ').replace(/[,;()|·–]+/g,' ');
  s=s.replace(/\s(ops|custom|ccm|warrior|bauer|true|sherwood|sher-wood|ribcor|eishockey\-?schläger|eishockey|hockeyschläger|schläger|stick|composite|hockey|grip|unterwäsche)(?=\s)/gi,' ').replace(/\s(ops|ccm)(?=\s)/gi,' ');
- if(isStick)s=s.replace(/\s(senior|sr|intermediate|int|junior|jr|youth|yth|yt)(?=\s)/gi,' ').replace(/\sjetspeed(?=\s+ft\d)/i,' ').replace(/\s(super\s+|ultra\s+)?tacks(?=\s+(as[\s-]?\w|xf))/i,' ').replace(/\strigger(?=\s+unleashed)/i,' ');
+ if(isStick)s=s.replace(/\s(senior|sr|intermediate|int|junior|jr|youth|yth|yt)(?=\s)/gi,' ').replace(/\sjetspeed(?=\s+ft\d)/i,' ').replace(/\s(super\s+|ultra\s+)?tacks(?=\s+(?!(?:pro|grip|sr|int|jr|yt|yth|links|rechts)\b)[a-z])/i,' ').replace(/\strigger(?=\s+unleashed)/i,' ');
  s=s.replace(/\stop\s*shaft(?=\s)/i,' Topshaft').replace(/\sregular(?=\s)/gi,' Reg');
  s=s.replace(/\b(FT\d)S(?=\s)/gi,'$1 S');
  let w=s.split(/\s+/).filter(Boolean).map(rkCase);
