@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261216182743';
+const APP_VER='20261217145217';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -5395,17 +5395,32 @@ function xlsxFrom(key,fill){const T=RKT[key];const dec=new TextDecoder(),enc=new
  return zipBlob(files,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}
 const rkDesc=r=>[r.artikel,r.groesse].filter(Boolean).join(' ');
 /* Kurzbezeichnung fürs Formular (passt in eine Zeile) */
-const RK_MAX=34;
-const rkAuto=r=>{let t=' '+rkDesc(r)+' ';
- t=t.replace(/[,;()\/|·–-]+/g,' ');
- t=t.replace(/\s(ccm|warrior|bauer|true|ribcor|eishockey\-?schläger|eishockeyschläger|eishockey|hockeyschläger|schläger|stick|composite|hockey|grip|senior|sr|intermediate|int|junior|jr|youth|yth|schlittschuh[e]?)(?=\s)/gi,' ');
- t=t.replace(/\sflex\s*(\d{2,3})(?=\s)/gi,' $1Flex').replace(/\s(\d{2,3})\s*flex(?=\s)/gi,' $1Flex');
- t=t.replace(/\s(links|left|lh|l)(?=\s)/gi,' Links').replace(/\s(rechts|right|rh|r)(?=\s)/gi,' Rechts');
- t=t.replace(/\s(gr\.?|größe|size)\s*/gi,' ').replace(/\s(regular)(?=\s)/gi,' Reg');
- t=t.replace(/\s+/g,' ').trim();
- if(t.length>RK_MAX)t=t.replace(/ Links$/,' L').replace(/ Rechts$/,' R');
- if(t.length>RK_MAX)t=t.replace(/ Top Shaft /i,' TS ');
- if(t.length>RK_MAX)t=t.replace(/ Pro /i,' ');
+const RK_MAX=35;
+const RK_TYPE=[[/^(eishockey)?hosen?$/i,'Pant'],[/^handschuhe?$/i,'Gloves'],[/^schlittschuhe?$/i,'Skates'],[/^helme?$/i,'Helmet'],[/^(schienbein)?schoner$|^schienbeinschützer$|^beinschutz$/i,'Shin'],[/^ell(en)?bogen(schoner|schützer|schutz)?$/i,'Elbow'],[/^schulterschutz$|^brustschutz$|^schulterschoner$/i,'Shoulder'],[/^tiefschutz$/i,'Jock'],[/^halsschutz$/i,'Neck'],[/^tasche$/i,'Bag'],[/^kufen?$/i,'Runner']];
+const RK_COL=/^(?:[a-zäöüß]+\/[a-zäöüß\/]+|schwarz|weiss|weiß|rot|blau|navy|royal|gelb|grün|gruen|grau|silber|gold|orange|pink|lila|braun|black|white|red|blue|yellow|green|grey|gray|graphite?|bl\/sil)$/i;
+const rkCase=w=>/^[A-ZÄÖÜ]{3,}$/.test(w)&&!/^(FT\d*|AS\d*|XF|QRE|QR\d*|LX\d*|DX\d*|PMT|XTX|EK\d*|EVO|XL|XXL|XS|SR|JR|INT|YT|YTH|EE|TM)$/.test(w)?w[0]+w.slice(1).toLowerCase():w;
+const rkAuto=r=>{const art=String(r.artikel||''),gr=String(r.groesse||'');let s=' '+art+' , '+gr+' ';
+ const isStick=/\bOPS\b|schläger|\bstick\b|\bflex\b/i.test(s)&&!/tasche|bag|tape|griff/i.test(art);
+ let hand='';s=s.replace(/[\s,;(](links|left|lft|lh)(?=[\s,;)])/gi,()=>{hand='links';return ' '}).replace(/[\s,;(](rechts|right|rgt|rht|rh)(?=[\s,;)])/gi,()=>{hand='rechts';return ' '});
+ if(isStick&&!hand){s=s.replace(/\s(L|R)(?=\s*,|\s*$)/,(m,a)=>{hand=a==='L'?'links':'rechts';return ' '})}
+ let flex='';s=s.replace(/flex\s*:?\s*(\d{2,3})/i,(m,a)=>{flex=a;return ' '}).replace(/(\d{2,3})\s*flex\b/i,(m,a)=>{flex=flex||a;return ' '});
+ let curve='';s=s.replace(/(?:biegung|curve|kurve|pattern)\s*:?\s*([^\s,;]+)/i,(m,a)=>{curve=a;return ' '});
+ if(isStick&&!curve)s=s.replace(/[\s,](P{1,2}\d{2}[A-Za-z]*(?:\+\S*)?|W\d{2}[A-Za-z]*)(?=[\s,])/,(m,a)=>{curve=a;return ' '});
+ if(isStick&&!flex)s=s.replace(/[\s,](\d{2,3})(?=\s*,|\s*$)/,(m,a)=>{flex=a;return ' '});
+ s=s.replace(/\b(farbe|größe|groesse|grösse|size|gr\.|weite|fit|länge|laenge)\s*:?\s*/gi,' ').replace(/\s\/\s|\s-\s/g,' ').replace(/[,;()|·–]+/g,' ');
+ s=s.replace(/\s(ops|custom|ccm|warrior|bauer|true|sherwood|sher-wood|ribcor|eishockey\-?schläger|eishockey|hockeyschläger|schläger|stick|composite|hockey|grip|unterwäsche)(?=\s)/gi,' ').replace(/\s(ops|ccm)(?=\s)/gi,' ');
+ if(isStick)s=s.replace(/\s(senior|sr|intermediate|int|junior|jr|youth|yth|yt)(?=\s)/gi,' ').replace(/\sjetspeed(?=\s+ft\d)/i,' ').replace(/\s(super\s+|ultra\s+)?tacks(?=\s+(as[\s-]?\w|xf))/i,' ').replace(/\strigger(?=\s+unleashed)/i,' ');
+ s=s.replace(/\stop\s*shaft(?=\s)/i,' Topshaft').replace(/\sregular(?=\s)/gi,' Reg');
+ let w=s.split(/\s+/).filter(Boolean).map(rkCase);
+ w=w.map(x=>{const t=RK_TYPE.find(t=>t[0].test(x));return t?t[1]:x});
+ const cols=w.filter(x=>RK_COL.test(x));w=w.filter(x=>!RK_COL.test(x));
+ const join=(fw,h)=>w.concat(flex?[flex+(fw?' Flex':'')]:[],curve?[curve]:[],cols,h?[h]:[]).join(' ');
+ let t=join(true,hand);
+ if(t.length>RK_MAX)t=join(false,hand);
+ if(t.length>RK_MAX&&hand)t=join(false,hand==='links'?'L':'R');
+ const hs=()=>hand==='links'?'L':hand?'R':'';
+ if(t.length>RK_MAX&&cols.length){const c=cols.splice(0);t=join(false,hs());if(t.length<=RK_MAX-1-c[0].length){cols.push(c[0]);t=join(false,hs())}}
+ if(t.length>RK_MAX&&w.includes('Pro')){w=w.filter(x=>x!=='Pro');t=join(false,hs())}
  return t};
 const rkShort=r=>(r.kurz||'').trim()||rkAuto(r);
 const rkGrund=r=>r.grund||(RK_GR.find(([g])=>N(r.fehler||'').includes(N(g)))||['Sonstiges'])[0];
