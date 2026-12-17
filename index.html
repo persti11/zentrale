@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261217150625';
+const APP_VER='20261217150825';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -5511,8 +5511,9 @@ function rkExport(key){const sup=RKX_SUP[key];const all=(S.rk||[]).filter(r=>rkS
  const build=()=>{const L=chosen();const per=key==='ccm'?20:11;const C=chunk(L,per);
   return C.map((part,i)=>({name:fname(i,C.length),blob:key==='ccm'?ccmXlsx(part,date.value):warXlsx(part,date.value,()=>zur.value)}))};
  const mark=()=>{const L=chosen();const d=date.value||todayISO();L.forEach((r,i)=>{r.pos=i+1;r.sendung=d;if(r.status==='Noch nicht eingeschickt')rkSetStatus(r,'Eingeschickt');r.eingeschicktAm=r.eingeschicktAm||d});save();document.getElementById('dlg').close();render();toast(L.length+' Reklamationen als „Eingeschickt“ markiert')};
- const mailText=()=>{const L=chosen();return key==='ccm'?'Dear CCM claims team,\n\nplease find attached our claim form ('+L.length+' item'+(L.length>1?'s':'')+') and the photos (named by position number).\n\nCustomer number: G00216 – Buddy\'s Hockeystore, Austria\n\n'+L.map((r,i)=>(i+1)+'. '+rkShort(r)+' – '+(RK_GR.find(g=>g[0]===rkGrund(r))||['','Other'])[1]).join('\n')+'\n\nThank you and best regards\nBuddy\'s Hockey':
+ const mailText=()=>{const L=chosen();return key==='ccm'?'Hey,\nPlease see the attachment.':
   'Hallo,\n\nanbei unsere Reklamationsliste ('+L.length+' Artikel).\n\nKunden-Nr. 14010 – Buddy\'s Hockeystore\n\nDanke und liebe Grüße\nBuddy\'s Hockey'};
+ const mailHref=()=>'mailto:reklamation@ccmhockey.com?subject='+encodeURIComponent('Rekla '+dShort(date.value))+'&body='+encodeURIComponent(mailText().replace(/\n/g,'\r\n'));
  let shareZip=null;
  const go=async(withPhotos)=>{shareZip=null;const L=chosen();if(!L.length){toast('Bitte mindestens eine Reklamation anhaken');return}
   if(L.some(r=>!r.kaufdatum)&&key==='ccm'&&!confirm('Bei '+L.filter(r=>!r.kaufdatum).length+' Reklamationen fehlt das Kaufdatum (bei CCM „notwendig“). Trotzdem erstellen?'))return;
@@ -5521,13 +5522,14 @@ function rkExport(key){const sup=RKX_SUP[key];const all=(S.rk||[]).filter(r=>rkS
    const used={};for(const p of photos.filter(p=>p.pos).sort((a,b)=>a.pos-b.pos||photos.indexOf(a)-photos.indexOf(b))){used[p.pos]=(used[p.pos]||0)+1;const n=used[p.pos];
     const ext=(/\.[a-z0-9]+$/i.exec(p.f.name)||['.jpg'])[0].toLowerCase();files.push({name:'Pos '+p.pos+'/'+p.pos+'_'+String(n).padStart(2,'0')+ext,data:new Uint8Array(await p.f.arrayBuffer())})}
    const zb=zipBlob(files),zn='CCM-Reklamation '+fd(date.value)+'.zip';const zf=new File([zb],zn,{type:'application/zip'});
-   if(IS_PHONE&&navigator.canShare&&navigator.canShare({files:[zf]}))shareZip=zf;else dlBlob(zb,zn)}
+   if(IS_PHONE&&navigator.canShare&&navigator.canShare({files:[zf]}))shareZip=zf;else dlBlob(zb,zn);
+   if(key==='ccm'&&!IS_PHONE)setTimeout(()=>{const a=h('a',{href:mailHref()});document.body.append(a);a.click();a.remove()},900)}
   else X.forEach(x=>dlBlob(x.blob,x.name));
   out.replaceChildren(h('div',{class:'card',style:'margin-top:12px;border-left:6px solid var(--ok)'},shareZip?h('div',{},h('b',{},'✓ ZIP ist fertig.'),h('div',{style:'margin:8px 0'},h('button',{class:'btn pri',style:'padding:12px 16px;font-size:16px',onclick:async()=>{try{await navigator.share({files:[shareZip],title:shareZip.name})}catch(e){if(e&&e.name!=='AbortError')dlBlob(shareZip,shareZip.name)}}},'📤 ZIP senden oder speichern'))):h('b',{},'✓ Heruntergeladen (Download-Ordner).'),
-   h('div',{class:'sm',style:'margin:6px 0'},key==='ccm'?'E-Mail auf Englisch an reklamation@ccmhockey.com, cc kundenservice@ccmhockey.com – ZIP bzw. Excel + Fotos anhängen:':'An Warrior schicken – Text:'),
-   h('textarea',{rows:7,style:'width:100%;font-size:12px',value:mailText()}),
+   h('div',{class:'sm',style:'margin:6px 0'},key==='ccm'?(typeof IS_PHONE!=='undefined'&&IS_PHONE?'E-Mail an reklamation@ccmhockey.com – ZIP anhängen:':'Outlook öffnet sich gleich mit der fertigen E-Mail an reklamation@ccmhockey.com (Betreff „Rekla '+dShort(date.value)+'“). Nur noch das ZIP aus dem Download-Ordner hineinziehen und senden.'):'An Warrior schicken – Text:'),
+   h('textarea',{rows:key==='ccm'?2:7,style:'width:100%;font-size:12px',value:mailText()}),
    h('div',{class:'row',style:'margin-top:6px'},h('button',{class:'btn sm',onclick:()=>copyText(mailText())},'Text kopieren'),
-    key==='ccm'?h('a',{class:'btn sm',href:'mailto:reklamation@ccmhockey.com?cc=kundenservice@ccmhockey.com&subject='+encodeURIComponent('Claim Buddy\'s Hockeystore (G00216) '+dShort(date.value))+'&body='+encodeURIComponent(mailText())},'✉ E-Mail öffnen'):null,
+    key==='ccm'?h('a',{class:'btn sm',href:mailHref()},'✉ E-Mail in Outlook öffnen'):null,
     h('span',{class:'grow'}),h('button',{class:'btn pri',onclick:mark},'Jetzt als „Eingeschickt“ markieren'))))};
  drawList();drawPh();
  if(key==='ccm')rkphForClaim(all).then(st=>{if(!st.length)return;const now=chosen().map(x=>x.id);st.forEach(p=>{p.pos=now.indexOf(p.rid)+1});photos=st.concat(photos);drawPh()});
