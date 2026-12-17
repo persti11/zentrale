@@ -3011,7 +3011,7 @@ const DEFAULT_DISC=()=>({groups:['NHA/KAC','HCF','Stammkunde','Mitarbeiter'],
   'HCF':{'Schutz':[30,30],'Schläger':[35,35],'Skates':[0,0]},
   'Stammkunde':{'Schutz':[0,0],'Schläger':[0,30],'Skates':[0,30]},
   'Mitarbeiter':{'Schutz':[40,40],'Schläger':[40,40],'Skates':[40,40]}}});
-const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],scanMap:[],gs:[],sl:[],rkf:[],
+const DEF=()=>({app:'shopzentrale',v:1,orders:[],customers:[],tasks:[],infos:[],artHide:[],artOwn:[],adItems:[],adPays:[],adPeople:[],wePending:[],sbBoxes:[],sbItems:[],rk:[],gf:[],eanMap:[],scanMap:[],gs:[],sl:[],rkf:[],rab:[],
  staff:[{k:'m1',n:'Mitarbeiter 1'},{k:'m2',n:'Mitarbeiter 2'}],discounts:DEFAULT_DISC(),
  settings:{remindDays:7,maxRabatt:40,
   msgDa:'Hallo {vorname},\ndeine Bestellung ist bei uns eingetroffen: {artikel}.\n{betrag}\nDu kannst sie zu unseren Öffnungszeiten im Shop abholen.\n\nLiebe Grüße\nBuddy\'s Hockey',
@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261217160432';
+const APP_VER='20261217163648';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -3706,7 +3706,7 @@ function softRender(){const d=document.getElementById('dlg');const a=document.ac
    Änderungen werden pro Eintrag (Bestellung, Kunde, Aufgabe …) zusammengeführt – nichts wird stillschweigend überschrieben. */
 const SH_FILE='zentrale-daten.json',SH_ART='zentrale-artikel.json',SH_ARTI='zentrale-artikel-info.json';
 const SH_LOCAL=['lastBackup','lastAutoBackup','lastAutoFile','sageAuto'];   // je PC eigen
-const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap','scanMap','gs','sl','rkf'];                   // pro Eintrag zusammenführen
+const SH_ARR=['orders','customers','tasks','infos','lager','artHide','artOwn','adItems','adPays','adPeople','wePending','sbBoxes','sbItems','rk','gf','eanMap','scanMap','gs','sl','rkf','rab'];                   // pro Eintrag zusammenführen
 let SHDIR=null,shState='',shErr='',shBase=null,shBusy=false,shAgain=false,shT=null,shLastOk=null,shLastBy='',shLastAt='',shFileMod=0,shArtSeen='',shConfLast=0;
 let PCNAME='';let SHW=[];let LITE=false;let shArtLast=0;let shPollLast=0;
 const liteHidden=()=>LITE&&document.visibilityState!=='visible';
@@ -4646,6 +4646,40 @@ function tsAll(){const m=document.querySelector('main');if(!m)return;try{[...m.q
 function tsInit(){const m=document.querySelector('main');if(!m){setTimeout(tsInit,200);return}TS.obs=new MutationObserver(()=>{clearTimeout(TS.t);TS.t=setTimeout(tsAll,40)});TS.obs.observe(m,{childList:true,subtree:true});tsAll()}
 setTimeout(tsInit,300);
 
+/* ================= Rabatte (Nachschlagen: wer bekommt was) ================= */
+let RBF={q:''};
+const RAB_SEED=()=>[
+ {id:'rab-kac',name:'KAC',text:'Schutzausrüstung (normal und Top): −35 %\nSchläger normal: −35 %\nTopschläger: −40 %'},
+ {id:'rab-nha',name:'NHA',text:'Schutzausrüstung:\nCCM & Warrior: −30 % auf UVP\nSkates:\nCCM: −35 % auf UVP\nBauer: −5 % extra auf den Store-Preis\nWarrior Sticks:\nTopsticks: −40 %\nNormalsticks: 205 €\nSticks Pre-Order SR:\nQR7 Pro / LX3 Pro: 220 €\nQR7 / LX3: 180 €\nQR6 Team / LX3 Team: 135 € (prüfen!)\nINT Top Sticks: 180 €\nSticks Re-Order SR:\nQR7 Pro / LX3 Pro: 240 €\nQR7 / LX3: 205 €\nQR6 Team / LX3 Team: 155 €\nINT Top Sticks: 192 €'},
+ {id:'rab-hcf',name:'HCF',text:'Schutzausrüstung: −30 %\nSchläger: −35 %'},
+ {id:'rab-stamm',name:'Stammkunden',text:'Top Skates und Top Sticks: −30 %'}];
+function rabSeed(){if(S.settings.rabSeed)return;S.rab=S.rab||[];RAB_SEED().forEach((g,i)=>{if(!S.rab.some(x=>x.id===g.id))S.rab.push(Object.assign(g,{pos:i,updated:Date.now()}))});S.settings.rabSeed=1;save()}
+function rabDialog(g){const isNew=!g;g=g?Object.assign({},g):{id:uid('rab'),name:'',text:'',pos:(S.rab||[]).reduce((m,x)=>Math.max(m,x.pos||0),0)+1};
+ const nm=h('input',{type:'text',value:g.name,placeholder:'z. B. KAC, NHA, Verein …',style:'width:100%;font-weight:700'}),tx=h('textarea',{value:g.text,rows:12,style:'width:100%;font-size:15px;line-height:1.5',placeholder:'Eine Zeile pro Regel, z. B.\nSchutzausrüstung: −30 %\nSchläger: −35 %\n\nZeile nur mit Doppelpunkt am Ende = Zwischenüberschrift:\nSkates:\nCCM: −35 % auf UVP'});
+ openDlg(isNew?'Neue Rabatt-Gruppe':'Rabatte – '+g.name,h('div',{},lab('Gruppe / Verein',nm),h('div',{style:'margin-top:10px'},lab('Rabatte (eine Zeile pro Regel)',tx)),
+   h('div',{class:'sm mu',style:'margin-top:6px'},'Eine Zeile, die mit einem Doppelpunkt endet (z. B. „Skates:“), wird als Zwischenüberschrift angezeigt.')),
+  [!isNew?h('button',{class:'btn',onclick:()=>{if(!confirm('Gruppe „'+g.name+'“ löschen?'))return;S.rab=(S.rab||[]).filter(x=>x.id!==g.id);save();document.getElementById('dlg').close();render()}},'Löschen'):null,h('span',{class:'grow'}),
+   h('button',{class:'btn',onclick:()=>document.getElementById('dlg').close()},'Abbrechen'),
+   h('button',{class:'btn pri',onclick:()=>{const n=nm.value.trim();if(!n){nm.focus();toast('Bitte einen Namen eintragen');return}g.name=n;g.text=tx.value.replace(/\s+$/,'');g.updated=Date.now();S.rab=S.rab||[];const i=S.rab.findIndex(x=>x.id===g.id);if(i>=0)S.rab[i]=g;else S.rab.push(g);save();document.getElementById('dlg').close();render()}},'Speichern')].filter(Boolean));
+ if(isNew)setTimeout(()=>nm.focus(),50)}
+function rabLines(text,toks){const mark=t=>{if(!toks.length)return t;const re=new RegExp('('+toks.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');const out=[];let last=0,m;while((m=re.exec(t))){if(m.index>last)out.push(t.slice(last,m.index));out.push(h('mark',{style:'background:#ffe066;color:#000;border-radius:3px;padding:0 2px'},m[0]));last=m.index+m[0].length;if(!m[0].length)re.lastIndex++}if(last<t.length)out.push(t.slice(last));return out};
+ return String(text||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{if(/:$/.test(l))return h('div',{style:'margin:10px 0 2px;font-weight:700;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mu)'},mark(l.slice(0,-1)));
+  const i=l.indexOf(':');if(i>0&&i<l.length-1)return h('div',{style:'display:flex;flex-wrap:wrap;gap:2px 12px;padding:5px 0;border-bottom:1px solid var(--bd);align-items:baseline;justify-content:space-between'},h('span',{style:'flex:1 1 110px;min-width:0'},mark(l.slice(0,i).trim())),h('b',{style:'text-align:right;font-size:16px;max-width:100%'},mark(l.slice(i+1).trim())));
+  return h('div',{style:'padding:5px 0;border-bottom:1px solid var(--bd)'},mark(l))})}
+function viewRAB(){rabSeed();const all=(S.rab||[]).slice().sort((a,b)=>(a.pos||0)-(b.pos||0)||String(a.name).localeCompare(String(b.name),'de'));
+ const q=h('input',{type:'search',placeholder:'Suchen: Verein, Marke, Artikel … (z. B. „NHA Skates“ oder „QR7“)',value:RBF.q,style:'width:100%'});const box=h('div',{});
+ const run=()=>{const toks=RBF.q.toLowerCase().split(/\s+/).filter(Boolean);const cur=all.filter(g=>toks.every(t=>(g.name+'\n'+g.text).toLowerCase().includes(t)));
+  box.replaceChildren(cur.length?h('div',{style:'display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;align-items:start'},cur.map(g=>{const n=(S.customers||[]).filter(c=>c.gruppe&&String(c.gruppe).toLowerCase().split('/').map(x=>x.trim()).includes(g.name.toLowerCase())).length;
+    return h('div',{class:'card',style:'margin:0;padding:14px 16px;border-top:4px solid var(--ac)'},h('div',{class:'row',style:'margin-bottom:6px'},h('b',{style:'font-size:20px'},g.name),n?h('span',{class:'pill'},n+' Kunden'):null,h('span',{class:'grow'}),h('button',{class:'icon',title:'Bearbeiten',onclick:()=>rabDialog(g)},'✎')),rabLines(g.text,toks.filter(t=>!g.name.toLowerCase().includes(t))))})):
+   h('div',{class:'card empty'},all.length?'Nichts gefunden.':'Noch keine Rabatte eingetragen.'))};
+ q.addEventListener('input',debounce(()=>{RBF.q=q.value;run()},150));run();
+ const D=S.discounts,cats=D&&D.table&&D.groups.length?Object.keys(D.table[D.groups[0]]||{}):[];
+ return h('div',{},h('div',{class:'row',style:'margin-bottom:12px'},h('h2',{style:'margin:0'},'Rabatte'),h('span',{class:'pill'},all.length+' Gruppen'),h('span',{class:'grow'}),h('button',{class:'btn pri',onclick:()=>rabDialog(null)},'＋ Gruppe')),
+  h('div',{style:'margin-bottom:14px'},q),box,
+  cats.length?h('details',{style:'margin-top:18px'},h('summary',{style:'cursor:pointer;font-weight:700'},'Was die Zentrale bei „Neue Bestellung“ automatisch vorschlägt'),
+   h('div',{class:'sm mu',style:'margin:6px 0'},'Das sind die Werte, mit denen die Zentrale den Rabatt in einer neuen Bestellung vorausfüllt (normal / Top). Ändern im Reiter „Daten“. Die Karten oben sind nur zum Nachschauen und ändern daran nichts.'),
+   h('div',{class:'tw'},h('table',{class:'t'},h('thead',{},h('tr',{},h('th',{},'Gruppe'),cats.map(c=>h('th',{},c)))),h('tbody',{},D.groups.map(g=>h('tr',{},h('td',{},h('b',{},g)),cats.map(c=>{const v=(D.table[g]||{})[c]||[0,0];return h('td',{},v[0]===v[1]?(v[0]?'−'+v[0]+' %':'–'):(v[0]?'−'+v[0]+' %':'–')+' / '+(v[1]?'−'+v[1]+' %':'–'))}))))))):null)}
+
 /* ===== Reklamation → Bestellung (Ersatz bestellen) ===== */
 function rkOrder(r){if(DRAFT&&(DRAFT.lines.length||DRAFT.kunde)&&!confirm('Es gibt schon eine angefangene Bestellung. Verwerfen und eine neue für diese Reklamation beginnen?'))return;
  if(r.ersatzBestelltAm&&!confirm('Für diese Reklamation wurde am '+fd(r.ersatzBestelltAm)+' schon eine Bestellung angelegt. Noch eine anlegen?'))return;
@@ -5046,7 +5080,7 @@ function viewData(){
 
 /* ================= Navigation & Start ================= */
 let VIEW='start';
-const TABS=[['start','Start'],['orders','Bestellungen'],['new','＋ Neue Bestellung'],['lager','Lagerbestellungen'],['art','Artikel'],['cust','Kunden'],['tasks','Aufgaben'],['infos','Infos für den Chef'],['ad','Außendienst'],['sb','Stickboxen'],['rk','Reklamationen'],['gf','Umlagerung'],['gs','Gutscheine'],['sl','Schliffe'],['data',IS_PHONE?'📱 Handy':'Daten']];
+const TABS=[['start','Start'],['orders','Bestellungen'],['new','＋ Neue Bestellung'],['lager','Lagerbestellungen'],['art','Artikel'],['cust','Kunden'],['tasks','Aufgaben'],['infos','Infos für den Chef'],['ad','Außendienst'],['sb','Stickboxen'],['rk','Reklamationen'],['gf','Umlagerung'],['gs','Gutscheine'],['sl','Schliffe'],['rab','Rabatte'],['data',IS_PHONE?'📱 Handy':'Daten']];
 function renderChrome(){const tabs=document.getElementById('tabs');const k=kpi();const lk=lagerKpi();const ur=S.infos.filter(i=>!i.read).length;const to=S.tasks.filter(t=>!t.done&&t.due&&t.due<todayISO()).length;
  tabs.replaceChildren(...TABS.map(([v,n])=>h('button',{class:VIEW===v?'on':'',onclick:()=>{VIEW=v;editing=null;render();window.scrollTo(0,0)}},n,
   v==='orders'&&k.an?h('span',{class:'cnt',title:'Kunden anrufen'},String(k.an)):null,v==='art'&&k.nn?h('span',{class:'cnt',title:'Nachbestellen'},String(k.nn)):null,v==='infos'&&ur?h('span',{class:'cnt'},String(ur)):null,v==='tasks'&&to?h('span',{class:'cnt'},String(to)):null,v==='new'&&DRAFT&&DRAFT.lines.length?h('span',{class:'cnt'},String(DRAFT.lines.length)):null,v==='rk'&&rkOpenN()?h('span',{class:'cnt',title:'Noch nicht eingeschickt'},String(rkOpenN())):null,v==='lager'&&lk.neu?h('span',{class:'cnt',title:'Neu eingetroffen'},String(lk.neu)):null,v==='gf'&&gfOpenN()?h('span',{class:'cnt',title:'Offene Umlagerungen'},String(gfOpenN())):null)));if(IS_PHONE)phTabs();
@@ -5059,7 +5093,7 @@ function renderChrome(){const tabs=document.getElementById('tabs');const k=kpi()
   IDB?'':h('span',{class:'warn'},'⚠ Speicher nicht verfügbar')].filter(Boolean))}
 function render(){renderChrome();
  const app=document.getElementById('app');const y=window.scrollY;
- const fn={start:viewStart,orders:viewOrders,new:viewNew,lager:viewLager,art:viewArt,cust:viewCust,tasks:viewTasks,infos:viewInfos,ad:viewAD,sb:viewSB,rk:viewRK,gf:viewGF,gs:viewGS,sl:viewSL,data:viewData}[VIEW]||viewStart;
+ const fn={start:viewStart,orders:viewOrders,new:viewNew,lager:viewLager,art:viewArt,cust:viewCust,tasks:viewTasks,infos:viewInfos,ad:viewAD,sb:viewSB,rk:viewRK,gf:viewGF,gs:viewGS,sl:viewSL,rab:viewRAB,data:viewData}[VIEW]||viewStart;
  app.replaceChildren(fn());window.scrollTo(0,y)}
 /* ================= Handy-App: Abgleich Handy ↔ PC (direkt, verschlüsselt, ohne Online-Speicher) =================
    PC  = „Gastgeber“: wartet unter einer geheimen Kennung (aus dem Kopplungscode) auf Handys.
