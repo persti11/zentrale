@@ -3023,7 +3023,7 @@ async function copyText(t){try{await navigator.clipboard.writeText(t);toast('In 
 
 /* ================= Speicher (IndexedDB, nur auf diesem Rechner) ================= */
 const IS_PHONE=/[?&]phone=1/.test(location.search)||(location.protocol==='https:'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/.test(navigator.userAgent))));
-const APP_VER='20261217155228';
+const APP_VER='20261217155538';
 let IDB=null,S=DEF(),ART={meta:null,rows:[]},SEARCH=[],saveT=null;
 function idbOpen(){return new Promise((res,rej)=>{let r;try{r=indexedDB.open('shopzentrale',1)}catch(e){rej(e);return}
  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('kv'))r.result.createObjectStore('kv')};
@@ -5487,7 +5487,7 @@ const rkAuto=r=>{const art=String(r.artikel||''),gr=String(r.groesse||'');let s=
  if(t.length>RK_MAX&&cols.length){const c=cols.splice(0);t=join(false,hs());if(t.length<=RK_MAX-1-c[0].length){cols.push(c[0]);t=join(false,hs())}}
  if(t.length>RK_MAX&&w.includes('Pro')){w=w.filter(x=>x!=='Pro');t=join(false,hs())}
  return t};
-const rkShort=r=>(r.kurz||'').trim()||rkAuto(r);
+const rkShort=r=>{const k=(r.kurz||'').trim();return k&&!/biegung/i.test(k)?k:rkAuto(r)};
 const rkGrund=r=>r.grund||(RK_GR.find(([g])=>N(r.fehler||'').includes(N(g)))||['Sonstiges'])[0];
 function ccmXlsx(L,date){return xlsxFrom('ccm',x=>{x=xSet(x,'F9',xSerial(date));
  L.forEach((r,i)=>{const row=23+i;x=xSet(x,'D'+row,rkShort(r));x=xSet(x,'E'+row,rkGrund(r));
@@ -5518,7 +5518,8 @@ function rkExport(key){const sup=RKX_SUP[key];const all=(S.rk||[]).filter(r=>rkS
   h('tbody',{},(()=>{let pos=0;return all.map(r=>{const on=sel.has(r.id);if(on)pos++;return h('tr',{class:on?'':'closed'},h('td',{},h('input',{type:'checkbox',checked:on,onchange:e=>{const before=chosen().map(x=>x.id);e.target.checked?sel.add(r.id):sel.delete(r.id);const now=chosen().map(x=>x.id);photos.forEach(p=>{if(p.rid)p.pos=now.indexOf(p.rid)+1;else if(p.pos)p.pos=now.indexOf(before[p.pos-1])+1});autoAssign();drawList();drawPh()}})),
    h('td',{},on?h('b',{},String(pos)):''),h('td',{},fd(r.datum)),h('td',{},key==='ccm'?(()=>{const cnt=h('span',{class:'sm mu'});const upd=v=>{cnt.textContent=' '+v.length+'/'+RK_MAX+(v.length>RK_MAX?' – zu lang!':'');cnt.style.color=v.length>RK_MAX?'#c62828':''};
    const i=h('input',{value:rkShort(r),style:'width:230px',title:'Text fürs CCM-Formular – kurz halten, damit es in die Zeile passt',oninput:e=>{upd(e.target.value)},onchange:e=>{const v=e.target.value.trim();r.kurz=(v&&v!==rkAuto(r))?v:'';save()}});upd(i.value);
-   return h('div',{},i,cnt,h('div',{class:'sm mu'},rkDesc(r)+(r.artnr?' · Nr. '+r.artnr:'')))})():[rkDesc(r),r.artnr?h('div',{class:'sm mu'},'Nr. '+r.artnr):null]),h('td',{class:'sm'},key==='ccm'?rkGrund(r):(r.fehler||'')),h('td',{class:'sm'},r.kunde||'Lager'),h('td',{class:'sm'},r.status))})})()))),
+   return h('div',{},i,(r.kurz||'').trim()&&rkShort(r)!==rkAuto(r)?h('button',{class:'btn sm',style:'margin-left:4px;padding:2px 7px',title:'Eigenen Text verwerfen und wieder automatisch bilden: '+rkAuto(r),onclick:()=>{r.kurz='';save();drawList();drawPh()}},'↺'):null,cnt,h('div',{class:'sm mu'},rkDesc(r)+(r.artnr?' · Nr. '+r.artnr:'')))})():[rkDesc(r),r.artnr?h('div',{class:'sm mu'},'Nr. '+r.artnr):null]),h('td',{class:'sm'},key==='ccm'?rkGrund(r):(r.fehler||'')),h('td',{class:'sm'},r.kunde||'Lager'),h('td',{class:'sm'},r.status))})})()))),
+  key==='ccm'&&all.some(r=>(r.kurz||'').trim()&&rkShort(r)!==rkAuto(r))?h('div',{class:'row sm',style:'margin-top:6px;gap:8px'},h('span',{class:'warn'},all.filter(r=>(r.kurz||'').trim()&&rkShort(r)!==rkAuto(r)).length+' Bezeichnung(en) sind von Hand geändert.'),h('button',{class:'btn sm',onclick:()=>{all.forEach(r=>{r.kurz=''});save();drawList();drawPh()}},'↺ Alle wieder automatisch bilden')):null,
   h('div',{class:'sm mu',style:'margin-top:4px'},chosen().length+' ausgewählt'+(chosen().length>(key==='ccm'?20:11)?' – passt nicht auf ein Formular, es werden '+Math.ceil(chosen().length/(key==='ccm'?20:11))+' Dateien erstellt.':'')))};
  const drawPh=()=>{if(key!=='ccm'){ph.replaceChildren();return}const L=chosen();
   const inp=h('input',{type:'file',multiple:true,accept:'image/*,.heic,.HEIC',style:'display:none',onchange:e=>{const fs=[...e.target.files].sort((a,b)=>natCmp(a.name,b.name));photos=photos.concat(fs.map(f=>({f,url:/\.(heic|heif)$/i.test(f.name)?'':URL.createObjectURL(f),pos:0})));autoAssign();drawPh();e.target.value=''}});
